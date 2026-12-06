@@ -98,6 +98,8 @@ uv run --package diff-sentry-studio --extra live --extra subscription \
 
 Without it a subscription run raises `ImportError: ClaudeAgentLM requires the optional dependency … No module named 'claude_agent_sdk'`.
 
+A role whose `DS_ROOT_LM_KWARGS` uses `"engine": "litellm"` (a thinking budget) needs `--extra litellm` the same way; it forwards `diff-sentry`'s own `litellm` extra.
+
 The studio's live runs write to the same artifacts dir as CLI runs, so either can be replayed from the other. Skip `--reload` for live runs: editing a `.py` restarts the server mid-stream. SIEM emission is **off** in the studio: the live worker calls `cli.run(..., emit=False)`, so a classification never POSTs a signal, and the console shows the signal decision and the would-send payload instead.
 
 **No cooperative cancel.** `cli.run` takes no cancel handle, so the studio has no Stop button. A live run runs to completion, bounded by the RLM's own `max_iterations` (typically seconds to a minute). On Ctrl+C, uvicorn waits for open SSE streams up to `--timeout-graceful-shutdown`, then exits; the run's worker thread is a daemon and dies with the process. That can leave a **partial trace and no stored response** for the run id, which then does not appear in the Load picker.

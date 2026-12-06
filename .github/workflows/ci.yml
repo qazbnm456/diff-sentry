@@ -1,6 +1,6 @@
 name: CI
 
-# Offline suite only: no live LLM, no network calls in tests, no Deno sandbox: dspy-bearing paths use DummyLM / rlm-harness's ScriptedInterpreter, transports are injected fakes, and the corpus pins the indicator suite's hit/miss behavior (see AGENTS.md "Verify"). `uv sync` resolves rlm-harness from PyPI at the exact version pinned in pyproject.toml / uv.lock.
+# Offline suite, no live LLM: dspy-bearing paths use DummyLM / rlm-harness's ScriptedInterpreter, transports are injected fakes, and the corpus pins the indicator suite's hit/miss behavior (see AGENTS.md "Verify"). One opt-in test runs here too: with Deno installed and DS_SANDBOX=1, the planner request on the real Pyodide sandbox shows that sandbox sub-agents stay off; the sandbox fetches Pyodide over the network on first use. `uv sync` resolves rlm-harness from PyPI at the exact version pinned in pyproject.toml / uv.lock.
 on:
   push:
     branches: [main]
@@ -33,11 +33,19 @@ jobs:
           enable-cache: true
 
       # --all-packages brings in the studio and eval workspace members, --all-extras every optional surface
-      # (classify/observe/subscription + the studio dev extra) so both suites resolve in one env.
+      # (litellm/observe/subscription + the studio dev extra) so both suites resolve in one env.
       - name: Sync (core + studio workspace)
         run: uv sync --all-extras --all-packages --python ${{ matrix.python-version }}
 
+      - name: Install Deno
+        # The Pyodide sandbox runs on Deno, for the opt-in sub-agent wire test below. Pinned to a commit SHA like setup-uv.
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+
       - name: Core tests (pipeline + wiring)
+        env:
+          DS_SANDBOX: "1"
         run: uv run --python ${{ matrix.python-version }} python -m pytest
 
       - name: Studio console tests

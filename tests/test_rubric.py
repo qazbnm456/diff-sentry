@@ -182,7 +182,7 @@ def test_lens_differentiates_malicious_benign_and_thrash_runs():
 
 # ---- rubric_signal is internally consistent ------------------------------
 
-def test_rubric_signal_reports_the_effective_rubric_for_a_legacy_trace():
+def test_rubric_signal_reports_the_effective_rubric_when_meta_carries_none():
     sig = rubric_signal(_run())                            # meta carries no rubric
     reported = {c["name"] for c in sig["rubric"]}
     facted = {f["criterion"] for f in sig["criteria_facts"]}

@@ -174,6 +174,10 @@ def parse_paused(values: list[str]) -> tuple[str, ...]:
     return tuple(out)
 
 
+class PreflightFailed(Exception):
+    """`Watcher.serve`'s preflight raised: the watcher stopped before it recovered, polled or ran anything. The cause is chained."""
+
+
 @dataclass(frozen=True)
 class WatchConfig:
     repos: tuple[str, ...] = ()
@@ -717,6 +721,10 @@ def requeue_failed(state_dir: str) -> list[str]:
 
 
 class Watcher:
+    """Polls the watched repositories, screens each change, and runs the model on what the screen escalates.
+
+    `runner` and `screener` default to `cli.run` and `cli.screen` and are called the same way: `runner(event, *, run_id, outdir, config, emit, poster, emit_failed)` and `screener(event, *, run_id, outdir, config, emit, poster, baseline=...)`, where `baseline` (the poller's indicator hits for the change) is passed when the poller scanned it. A replacement takes every keyword."""
+
     def __init__(
         self,
         config: WatchConfig,
@@ -1122,7 +1130,7 @@ class Watcher:
         if screener is None:
             from .cli import screen as screener
         try:
-            extra = {"baseline": baseline} if baseline is not None and _accepts(screener, "baseline") else {}
+            extra = {"baseline": baseline} if baseline is not None else {}
             return screener(event, run_id=run_id, outdir=self.config.out_dir, config=self.detect_config,
                             emit=emit, poster=self._poster, **extra)
         except Exception as exc:  # noqa: BLE001 (the screen record is best-effort; the change is still queued)
@@ -1492,14 +1500,38 @@ class Watcher:
         self._stop.set()
         self._wake.set()
 
-    def serve(self) -> None:
-        """Poll and run until `stop()`. The poller and the model worker are separate threads, so a slow local model never delays the screen or the early alert (a slow SIEM endpoint still delays polling: the POST is synchronous, bounded by its 15 s timeout)."""
-        self.recover()
-        worker = threading.Thread(target=self._work_loop if self.config.workers == 1 else self._pool_loop,
-                                  name="diff-sentry-worker", daemon=True)
-        if not self.config.screen_only:
-            worker.start()
+    def serve(self, preflight: Callable[[], None] | None = None) -> None:
+        """Poll and run until `stop()`. The poller and the model worker are separate threads, so a slow local model never delays the screen or the early alert (a slow SIEM endpoint still delays polling: the POST is synchronous, bounded by its 15 s timeout).
+
+        `preflight` (the CLI passes `detect.check_roles`) is the worker thread's first action, before `recover()` and the first poll, so a role setting no request could carry stops the watcher before it changes anything. It runs on the worker thread because that thread runs every model run when `workers == 1`, and dspy's configuration belongs to the first thread that sets it. A preflight that raises makes `serve` raise `PreflightFailed` from it."""
+        loop = self._work_loop if self.config.workers == 1 else self._pool_loop
+        failed: list[BaseException] = []
+        ready, go = threading.Event(), threading.Event()
+
+        def work() -> None:
+            try:
+                if preflight is not None:
+                    preflight()
+            except BaseException as exc:  # noqa: BLE001 (handed to serve, which raises it on the calling thread: a dead worker must not leave serve polling)
+                failed.append(exc)
+                return
+            finally:
+                ready.set()
+            go.wait()
+            if not self._stop.is_set():
+                loop()
+
+        worker = threading.Thread(target=work, name="diff-sentry-worker", daemon=True)
         try:
+            if not self.config.screen_only:
+                worker.start()
+                while not ready.wait(0.2):
+                    if self._stop.is_set():
+                        return
+                if failed:
+                    raise PreflightFailed(str(failed[0])) from failed[0]
+            self.recover()
+            go.set()
             while not self._stop.is_set() and self.config.queue_only:   # nothing to poll: hand-overs and the queue only
                 self.import_hand_overs()
                 self._stop.wait(min(max(1.0, self._interval), 86_400.0))
@@ -1521,6 +1553,7 @@ class Watcher:
                 self._stop.wait(min(max(1.0, wait), 86_400.0))      # never longer than a day: Event.wait overflows
         finally:
             self.stop()
+            go.set()
             if worker.is_alive():
                 worker.join()
             self._flush_successful_outcomes()
@@ -1565,8 +1598,8 @@ def _run_model(event: dict, runner: Callable[..., Any] | None, run_id: str, out_
     if runner is None:
         from .cli import run as runner
     try:
-        extra = {"emit_failed": False} if _accepts(runner, "emit_failed") else {}
-        return _outcome(runner(event, run_id=run_id, outdir=out_dir, config=config, emit=emit, poster=poster, **extra))
+        return _outcome(runner(event, run_id=run_id, outdir=out_dir, config=config, emit=emit, poster=poster,
+                               emit_failed=False))
     except Exception as exc:  # noqa: BLE001 (`cli.run` never raises; a custom runner might)
         log.warning("run %s crashed: %s", run_id, exc)
         return None
@@ -1602,17 +1635,6 @@ def _terminate(pool: ProcessPoolExecutor) -> None:
         if proc.is_alive():
             proc.terminate()
     pool.shutdown(wait=True, cancel_futures=True)
-
-
-def _accepts(fn: Callable[..., Any], name: str) -> bool:
-    """Whether `fn` takes keyword `name` (or `**kwargs`). A custom runner or screener written before a keyword existed must keep working, not fail every attempt with a TypeError."""
-    import inspect
-
-    try:
-        params = inspect.signature(fn).parameters.values()
-    except (TypeError, ValueError):
-        return True
-    return any(p.name == name or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
 
 
 def _default_api() -> GhApi:

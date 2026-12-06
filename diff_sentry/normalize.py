@@ -243,7 +243,7 @@ def quotable(event: dict) -> tuple[str, frozenset[str]]:
 
 
 def has_groundable_content(event_str: str) -> bool:
-    """True when a normalized event carries REAL untrusted content between the content markers, i.e. NOT the empty-content sentinel. Host-side + deterministic: an empty `{}` payload or a body-less push normalizes to the sentinel, so a caller can PREFER the `inconclusive` outcome over a confident verdict (defense-in-depth: an ungroundable input must never ship a confident call). Returns True when the markers are absent (a legacy/foreign string we can't parse) so a normal run is never mis-downgraded."""
+    """True when a normalized event carries REAL untrusted content between the content markers, i.e. NOT the empty-content sentinel. Host-side + deterministic: an empty `{}` payload or a body-less push normalizes to the sentinel, so a caller can PREFER the `inconclusive` outcome over a confident verdict (defense-in-depth: an ungroundable input must never ship a confident call). Returns True when the markers are absent (a foreign string we can't parse) so a normal run is never mis-downgraded."""
     if not event_str:
         return False
     b = event_str.find(_CONTENT_BEGIN)

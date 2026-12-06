@@ -477,7 +477,6 @@ def test_the_artifact_names_a_release_and_presents_only_a_configured_repository_
 def test_the_screen_and_its_payload_carry_the_artifact_and_a_pull_requests_do_not(tmp_path):
     from diff_sentry.config import DetectConfig
     from diff_sentry.emit import signal_payload
-    from diff_sentry.schema import DetectionResponse
 
     config = DetectConfig.screen_from_env()
     art = cli.screen(_event(), run_id=_RUN, outdir=str(tmp_path), config=config, emit=False)
@@ -485,9 +484,6 @@ def test_the_screen_and_its_payload_carry_the_artifact_and_a_pull_requests_do_no
     pr = {"repo": "acme/app", "kind": "pull_request", "number": 1, "title": "t", "body": "", "files": []}
     plain = cli.screen(pr, run_id="pr", outdir=str(tmp_path), config=config, emit=False)
     assert plain.response.artifact is None and "artifact" not in signal_payload(plain.response)
-    stored = json.loads((tmp_path / "screened" / f"{_RUN}.json").read_text())
-    stored.pop("artifact")                                        # a screened record written before the field
-    assert DetectionResponse.model_validate(stored).artifact is None
 
 
 def test_a_release_run_offline_renders_and_exports_with_its_artifact(tmp_path):
@@ -537,10 +533,6 @@ def test_a_release_run_offline_renders_and_exports_with_its_artifact(tmp_path):
     assert cli.main(["render", path, _RUN, "--out", out]) == 0
     with open(out) as fh:
         assert json.load(fh)["artifact"] == artifact_echo(event)
-    for e in events:                                              # a trace written before the field
-        if e["type"] == "run_start":
-            e["payload"]["meta"].pop("artifact")
-    assert build_response(verdict_from_events(events), events, _RUN).artifact is None
 
 
 # ── an image two tags point at goes to the model once ────────────────────────────────────────────────

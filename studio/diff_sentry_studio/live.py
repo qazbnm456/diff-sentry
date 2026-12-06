@@ -27,15 +27,6 @@ def trace_event_sink(sink: Callable[[dict], None]) -> Callable[[dict], None]:
     return on_event
 
 
-def _quiet_litellm_aiohttp() -> None:
-    """litellm (dspy's LM backend, via rlm-harness) defaults to an aiohttp transport whose pooled ClientSession is bound to the per-run `asyncio.run` loop; when that loop closes (run finished), aiohttp logs a noisy "Unclosed connector" through the loop's exception handler. Force litellm onto httpx: no aiohttp session is created, so nothing dangles. One process-global flag, best-effort: a replay-only install has no litellm, and a flag rename just no-ops."""
-    try:
-        import litellm
-        litellm.disable_aiohttp_transport = True
-    except Exception:  # noqa: BLE001,S110 (litellm absent (replay-only) or attribute gone)
-        pass
-
-
 def _build_event(request: dict, *, ingest=None) -> dict:
     """Build the diff-sentry change-event dict this run classifies, from the studio request. `mode`: `classify` (a pasted `payload` → `event_from_payload`), `pr`/`issue` (`repo`+`number` → host-side `gh` ingest). `ingest` is injectable so tests skip the diff_sentry import / the `gh` shell-out."""
     mode = request.get("mode") or "classify"
@@ -63,7 +54,6 @@ def run_live(
 
     SIEM emission is OFF (`emit=False`): the console SHOWS the signal decision, but a viewer must not POST to a real SIEM as a side effect. `on_done` is ALWAYS called once (see module docstring)."""
     try:
-        _quiet_litellm_aiohttp()   # process-global: keep litellm off aiohttp so no connector dangles
         # diff_sentry imports stay INSIDE the try: a missing `live` extra (no diff_sentry) must become a `failed` response, not an uncaught exception that kills the thread before `on_done`.
         event = _build_event(request, ingest=ingest)
         _cli_run = cli_run

@@ -14,10 +14,14 @@ uv run diff-sentry actor mallory                              # the dossier of a
 uv run diff-sentry archive verify                             # re-hash every object in the snapshot archive
 ```
 
+Every setting, the model roles, `DS_SIEM_WEBHOOK_URL` and the `DS_WATCH_*` knobs included, comes from the process environment, and diff-sentry never loads `.env` itself: run it as `uv run --env-file .env diff-sentry watch …`, or export the file first with `set -a && source .env && set +a`.
+
 ```
 poll (ETag) → ingest → snapshot archive → actor store → screen → queue → model run → verdict
                                                           └─ early SIEM alert at the signal floor
 ```
+
+**Starting.** Before it recovers its queue or polls, `watch` builds the model roles on the thread that runs them, so a role setting no request could carry (see [`.env.example`](../.env.example)) stops it with exit code 2. Each model run logs one "RLM sub-agents are unavailable" warning: sandbox sub-agents are off by design.
 
 **Time is the cost.** The intended model is a local one, so every change reaches it by default and the deterministic screen only decides the order: highest severity first. The optional caps are off unless you set them: `DS_WATCH_DEEP_MIN_SEVERITY`, `DS_WATCH_MAX_QUEUE`, `DS_WATCH_MAX_DEEP_PER_HOUR`. A change the queue sheds keeps its screened record and a `shed` state. The queue is a table, so a restart loses nothing. The poller and the model worker are separate threads, so a slow model never delays the screen or its alert. One model run takes minutes, so a busy watchlist outruns a single run at a time: `--workers N` (`DS_WATCH_WORKERS`, default 1) runs N at once, each in a process of its own, as many as the model host serves.
 

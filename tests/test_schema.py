@@ -16,7 +16,7 @@ def test_change_verdict_roundtrip():
     assert "codeowners-tamper" in v.techniques
 
 
-def test_from_payload_ignores_legacy_keys():
+def test_from_payload_ignores_stray_keys():
     # a stray planner that tried to author indicators must not break coercion; the extra key is dropped
     payload = {**MALICIOUS_VERDICT, "indicators": [{"id": "x"}], "signal": True}
     v = ChangeVerdict.from_payload(payload)

@@ -154,6 +154,7 @@ def setup(config: DetectConfig) -> DetectConfig:
             sub_model=config.sub_model,
             api_key=config.api_key,
             base_url=config.base_url,
+            endpoint_dialect=config.endpoint_dialect,
             interpreter=config.interpreter,
             observe=config.observe,
             adapter=config.adapter,
@@ -165,13 +166,35 @@ def setup(config: DetectConfig) -> DetectConfig:
             max_output_chars=config.max_output_chars,
             # ONE attempt, no whole-RLM retry: max_iterations is a HARD budget, never multiplied.
             max_retries=1,
-            # Sandboxed code never builds dspy sub-agents (dspy >= 3.4.1 offers it): they run on the host, call the analyst with the task's tools, and record as one sub_call with no inner turns, which would break one change = one trajectory and the second judgement being a TOOL.
+            # Fixed OFF, not configurable. On (the kit's default under dspy 3.5), sandboxed code can `import dspy` and build sub-agents that run on the host, call the analyst, can be handed the task's tools, and record as one sub_call with no inner turns: that breaks one change = one trajectory and the second judgement being a TOOL. Off also hides dspy's sandbox bundle, so the planner prompt never carries the "Sub-agents (dspy):" paragraph (dspy logs one "RLM sub-agents are unavailable" warning per run).
             sandbox_sub_agents=False,
         ),
         main_lm=main_lm,
         sub_lm=sub_lm,
     )
     return config
+
+
+def check_roles(config: DetectConfig) -> None:
+    """Build the planner and analyst once, at startup, so a role setting no request could carry stops the process before any change is ingested.
+
+    rlm-harness's `configure()` builds both LMs without a connection and refuses an option dspy's native engine would refuse or leave out (an `extra_body` without `"engine": "litellm"`), and a litellm route when litellm is not installed. Its message names the kit's settings; the one raised here names diff-sentry's (`_ROLE_TERMS`). Call it on the thread that later runs the model: dspy's configuration belongs to the first thread that sets it, and a `setup` from another thread afterwards keeps the first thread's LMs.
+    """
+    try:
+        setup(config)
+    except (ValueError, ImportError) as exc:
+        message = str(exc)
+        for kit, ours in _ROLE_TERMS:
+            message = message.replace(kit, ours)
+        if message == str(exc):
+            raise
+        raise type(exc)(message) from exc
+
+
+# The kit's names for a role's settings in its startup refusals, and the ones a diff-sentry user sets.
+_ROLE_TERMS = (("rlm-harness[litellm]", "diff-sentry[litellm]"),
+               ("main_lm_kwargs", "DS_ROOT_LM_KWARGS"), ("sub_lm_kwargs", "DS_SUB_LM_KWARGS"),
+               ("The main LM", "The planner LM"), ("The sub LM", "The analyst LM"))
 
 
 def _withheld(event: dict) -> bool:

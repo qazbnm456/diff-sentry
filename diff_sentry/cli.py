@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 
 from . import __version__
 from .config import DetectConfig
@@ -250,11 +251,25 @@ def _print_run(arts: RunArtifacts) -> None:
           f"{len(a.indicators)} indicator(s) → {arts.response_path}{emitted}")
 
 
+def _roles_refused(cmd: str, config: DetectConfig) -> bool:
+    """Build the model roles once (`detect.check_roles`); on a refusal print it under `cmd` and return True, for exit code 2."""
+    from .detect import check_roles
+
+    try:
+        check_roles(config)
+    except Exception as exc:  # noqa: BLE001 (a ValueError or ImportError from the kit, a RuntimeError from the subscription path)
+        print(f"{cmd}: {exc}", file=sys.stderr)
+        return True
+    return False
+
+
 def _cmd_pr(args) -> int:
     from .history import enabled
     from .ingest import pr_event, repo_workflows
 
     config = DetectConfig.from_env()
+    if _roles_refused("pr", config):       # a role setting no request could carry stops here, before ingest
+        return 2
     event = pr_event(args.repo, args.number, history=enabled(args.account_history), workflows=repo_workflows)
     arts = run(event, run_id=f"{args.repo.replace('/', '-')}-pr-{args.number}", outdir=args.out,
                config=config, emit=not args.no_emit)
@@ -267,6 +282,8 @@ def _cmd_issue(args) -> int:
     from .ingest import issue_event, repo_workflows
 
     config = DetectConfig.from_env()
+    if _roles_refused("issue", config):       # a role setting no request could carry stops here, before ingest
+        return 2
     event = issue_event(args.repo, args.number, history=enabled(args.account_history), workflows=repo_workflows)
     arts = run(event, run_id=f"{args.repo.replace('/', '-')}-issue-{args.number}", outdir=args.out,
                config=config, emit=not args.no_emit)
@@ -280,6 +297,8 @@ def _cmd_classify(args) -> int:
     config = DetectConfig.from_env()
     if args.run_tag is not None:
         config = replace(config, run_tag=args.run_tag.strip() or None)
+    if _roles_refused("classify", config):          # before the payload is read
+        return 2
     with open(args.payload, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
     event = event_from_payload(payload)
@@ -517,7 +536,16 @@ def _cmd_watch(args) -> int:
     import logging
     import signal
 
-    from .watch import PollReport, WatchConfig, Watcher, WatchState, parse_paused, parse_repos, requeue_failed
+    from .watch import (
+        PollReport,
+        PreflightFailed,
+        WatchConfig,
+        Watcher,
+        WatchState,
+        parse_paused,
+        parse_repos,
+        requeue_failed,
+    )
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.stats:
@@ -572,10 +600,12 @@ def _cmd_watch(args) -> int:
         return 2
     try:
         detect = DetectConfig.screen_from_env() if config.screen_only else DetectConfig.from_env()
-    except ValueError as exc:
+    except (ValueError, ImportError) as exc:
         print(f"watch: {exc}\n(use --screen-only to run the deterministic tier without model roles)",
               file=sys.stderr)
         return 2
+    if args.once and not config.screen_only and _roles_refused("watch", detect):
+        return 2                                        # `--once` drains on this thread, so it may own dspy's configuration
     try:
         from .history import enabled
 
@@ -603,8 +633,16 @@ def _cmd_watch(args) -> int:
             return 1 if report.errors or report.truncated else 0
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda *_: watcher.stop())
-        watcher.serve()
+        preflight = None
+        if not config.screen_only:
+            from .detect import check_roles
+
+            preflight = partial(check_roles, detect)    # on the worker thread, which runs the model (see Watcher.serve)
+        watcher.serve(preflight=preflight)
         return 0
+    except PreflightFailed as exc:                     # a role setting no request could carry
+        print(f"watch: {exc}", file=sys.stderr)
+        return 2
     except RuntimeError as exc:                        # another watch holds this state directory
         print(f"watch: {exc}", file=sys.stderr)
         return 2

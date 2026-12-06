@@ -1,4 +1,4 @@
-"""The trace a `classify` run writes rebuilds the exact planner requests (rlm-harness 1.25.0).
+"""The trace a `classify` run writes rebuilds the exact planner requests (rlm-harness 2.x: dspy 3.5's multi-turn planner request).
 
 Drives `python -m diff_sentry classify <payload>` OFFLINE through the real `cli.run` → `detect_from_event` → `setup` → `dspy.RLM` loop: only the two LMs (scripted, via `_maybe_subscription_lm`, the seam `setup` already injects through) and the interpreter (`ScriptedInterpreter`) are stand-ins. A downstream SFT builder converts these traces with `export_sft_turns(render="adapter", strict=True)`, so that call must succeed, with no `custom_types`, on a normal SUBMIT run and on one that ends in dspy's extract fallback.
 """

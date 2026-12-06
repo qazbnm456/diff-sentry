@@ -74,10 +74,8 @@ def _classifier_lm_kwargs() -> dict | None:
         raise ValueError(f"DS_CLASSIFIER_LM_KWARGS may not set {', '.join(owned)}: set DS_CLASSIFIER_LM, "
                          "DS_CLASSIFIER_TIMEOUT or DS_CLASSIFIER_MAX_TOKENS instead")
     # A key the client does not take fails every call as an endpoint error, which the circuit breaker never counts.
-    try:
-        from openai.resources.chat.completions import Completions
-    except ImportError:                     # the `classify` extra is not installed: the first call says so
-        return kw
+    from openai.resources.chat.completions import Completions
+
     unknown = sorted(set(kw) - (set(inspect.signature(Completions.create).parameters) - {"self"}))
     if unknown:
         raise ValueError(f"DS_CLASSIFIER_LM_KWARGS: the OpenAI client takes no {', '.join(unknown)}; a parameter only "
@@ -112,6 +110,8 @@ class DetectConfig:
     sub_model: str = ""    # analyst: an expensive brain for a subtle case (reached via llm_query)
     api_key: str | None = None
     base_url: str | None = None
+    # The wire dialect of that endpoint (→ rlm-harness `RLMConfig.endpoint_dialect`), read only with a `base_url`. It picks the token-cap field: `openai` sends `max_completion_tokens`; `vllm` sends `max_tokens`, for a server that ignores `max_completion_tokens`. Also `ollama`, `openrouter`, `groq`, `together_ai`. The classifier builds its own request and never reads it.
+    endpoint_dialect: str = "openai"
 
     # ── The second-stage classifier SEAM ─────────────────────────────────────────────────────────
     classify_backend: str = "self"          # "self" = a general model; the only wired backend
@@ -135,7 +135,7 @@ class DetectConfig:
     adapter: str = "json"
     # Generous, NOT None: a reasoning planner truncated before its answer returns empty content.
     planner_max_tokens: int | None = 16384
-    # Extra request parameters per role, passed to rlm-harness as-is (`main_lm_kwargs` / `sub_lm_kwargs`). A key under `extra_body` goes raw into the request, e.g. a vLLM `thinking_token_budget` that keeps a reasoning planner from thinking through the whole `planner_max_tokens` and answering nothing.
+    # Extra request parameters per role, passed to rlm-harness as-is (`main_lm_kwargs` / `sub_lm_kwargs`). dspy's native engine sends only the options it maps and refuses the rest at `configure()`; a server-specific option, such as a vLLM `thinking_token_budget` that keeps a reasoning planner from thinking through the whole `planner_max_tokens` and answering nothing, goes under `extra_body` with `"engine": "litellm"` (the `litellm` extra), which sends it raw.
     planner_lm_kwargs: dict | None = None
     analyst_lm_kwargs: dict | None = None
     # HARD ceiling on the single RLM episode. No outer multi-run loop (max_retries=1): one change = one trajectory, so the trace stays valid training data. A failed run is INFRA, not a schema bug: a non-retryable LM error escapes as the raw dspy.LMError, the rest as RLMTaskError.
@@ -218,12 +218,18 @@ class DetectConfig:
                 RLMConfig(main_model=planner, sub_model=analyst, **{field: kw})
             except ValueError as exc:
                 raise ValueError(f"{name}: {exc}") from exc
+        dialect = os.getenv("DS_ENDPOINT_DIALECT", "").strip().lower() or "openai"
+        try:
+            RLMConfig(main_model=planner, sub_model=analyst, endpoint_dialect=dialect)
+        except ValueError as exc:
+            raise ValueError(f"DS_ENDPOINT_DIALECT: {exc}") from exc
         classifier_kw = _classifier_lm_kwargs()
         return cls(
             main_model=planner,
             sub_model=analyst,
             api_key=api_key,
             base_url=base_url,
+            endpoint_dialect=dialect,
             classify_backend=os.getenv("DS_CLASSIFY_BACKEND", "self"),
             classifier_model=classifier,
             classifier_base_url=os.getenv("DS_CLASSIFIER_BASE_URL") or base_url,

@@ -3,7 +3,7 @@
 - **Replay** (`GET /v1/runs/{id}` + `/events`): serve a finished run's structured `DetectionResponse` and replay its stored trace as SSE. A thin bridge over diff-sentry's per-run artifacts (`responses/`, `traces/`); defaults to this in-repo workspace root, override with `DS_ARTIFACTS_DIR`.
 - **Live** (`POST /v1/classify`): drive a LIVE classification via diff-sentry's `cli.run` from a change (a pasted payload, or a `pr`/`issue` ingested host-side via `gh`) and stream the ACTION trajectory as SSE (the `TraceRecorder`'s `on_event` observer; see `live.py`), ending with `detection.run.completed` carrying the durable `DetectionResponse`. SIEM emission is OFF (a viewer must not POST to a SIEM).
 
-The console reads diff-sentry's trace (v1 or v2) + DetectionResponse contract; it re-implements no harness logic.
+The console reads diff-sentry's trace (v2) + DetectionResponse contract; it re-implements no harness logic.
 NO cancel/Stop in v1 (a classification is one short change): a terminal Ctrl+C makes uvicorn wait for the live SSE to close (the run to finish) before exiting; set `--timeout-graceful-shutdown` as a bound.
 """
 

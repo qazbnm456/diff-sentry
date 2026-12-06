@@ -7,7 +7,7 @@ Same base/wrap split as diff-sentry's `deep_classify`: rlm-harness owns the gene
 - four 0-10 category scores that stay a REPORT: a failed/off-schema judge yields an `unscored` verdict, never a fake 0, and nothing here composes a reward;
 - READ-NEVER-EXECUTE: the judge assesses the classification STATICALLY (it is prompted not to run/build the change and to treat the diff as untrusted data), the same invariant the rest of diff-sentry holds.
 
-The judge model is swappable via `DSEVAL_*` env (role-based, o4-mini-class per the paper; no model name hardcoded). `openai` is imported LAZILY inside the chat closure, so the stub path needs nothing installed. `stub_judge` is the deterministic offline double for tests/CI.
+The judge model is swappable via `DSEVAL_*` env (role-based, o4-mini-class per the paper; no model name hardcoded). `openai` (a dependency of this member) is imported inside the chat closure, on the first live call. `stub_judge` is the deterministic offline double for tests/CI.
 """
 
 from __future__ import annotations
@@ -166,15 +166,13 @@ _REPEATING_STATUSES = frozenset({401, 403, 404})
 
 def is_fast_fail_http(exc: BaseException) -> bool:
     """`make_model_tool`'s `is_fast_fail` for the judge's openai client: an error status that repeats on every request is not re-sent and counts toward the circuit breaker, so a misconfigured judge stops being called. Anything else keeps the transient retry."""
-    try:
-        from openai import APIStatusError
-    except ImportError:
-        return False
+    from openai import APIStatusError
+
     return isinstance(exc, APIStatusError) and exc.status_code in _REPEATING_STATUSES
 
 
 def _judge_chat(config: EvalJudgeConfig) -> Callable[[str], str]:
-    """The judge's chat on an OpenAI-compatible endpoint. Lazy openai import so the stub path (tests, CI, score-only installs without the `judge` extra) never needs it."""
+    """The judge's chat on an OpenAI-compatible endpoint; openai is imported on the first call."""
 
     def chat(prompt: str) -> str:
         from openai import OpenAI

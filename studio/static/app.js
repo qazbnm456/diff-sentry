@@ -81,7 +81,7 @@
   function deriveState(r) {
     const status = r.status || "";
     if (status === "failed" || status === "inconclusive" || !r.verdict) return { key: "iron", head: status === "failed" ? "REFUSAL" : "INCONCLUSIVE" };
-    const hardEvidence = sevRank(r.floor_indicator_severity || r.max_indicator_severity) >= sevRank("high");
+    const hardEvidence = sevRank(r.floor_indicator_severity) >= sevRank("high");
     if (r.signal && hardEvidence) return { key: "alert", head: "ALERT" };
     if (r.signal) return { key: "amber", head: "FLAGGED" };
     // No signal, but the planner did NOT clear it (e.g. a narrowed DS_EMIT_ON leaves a `suspicious` verdict sub-threshold). Green CLEAR would contradict the verdict chip; amber "NOTED", no signal.
@@ -240,7 +240,7 @@
     return `<div class="module"><div class="module-cap"></div><div class="module-head">${esc(label)}</div><div class="module-body">${body}</div></div>`;
   }
 
-  // The ATLAS rubric module: the run's reward-free TF/TA/TG/PA LABELS. Each criterion shows the deterministic FACTS re-lensed from the trace (never a score/verdict; the trainer scores dᵢ). Guarded: a legacy response with no `rubric` field renders nothing.
+  // The ATLAS rubric module: the run's reward-free TF/TA/TG/PA LABELS. Each criterion shows the deterministic FACTS re-lensed from the trace (never a score/verdict; the trainer scores dᵢ). Guarded: a response with no `rubric` (a screened one) renders nothing.
   function fmtFact(v) {
     if (Array.isArray(v)) return v.length ? v.join(", ") : "—";
     if (v === null || v === undefined) return "—";
@@ -270,14 +270,14 @@
   }
   function siemPayload(r) {
     // Mirror emit.signal_payload field-for-field: the console claims this is what the host-side emitter would POST, so it must not drop fields the real payload carries.
-    const grounded = (h) => h.grounded !== false;          // a hit without the field reads as grounded
+    const grounded = (h) => h.grounded === true;
     const hits = (r.indicators || []).slice()
       .sort((a, b) => (grounded(b) - grounded(a)) || (sevRank(b.severity) - sevRank(a.severity)))
       .slice(0, 100);                                        // emit._MAX_SIGNAL_INDICATORS
     return {
       run_id: r.id, stage: "final", source: r.source || {}, verdict: r.verdict, confidence: r.confidence,
       recommended_action: r.recommended_action, max_indicator_severity: r.max_indicator_severity,
-      floor_indicator_severity: r.floor_indicator_severity || r.max_indicator_severity,
+      floor_indicator_severity: r.floor_indicator_severity,
       techniques: r.techniques, suspect_files: r.suspect_files, summary: r.summary,
       indicators: hits.map((h) => ({ id: h.id, rule: h.rule, severity: h.severity, title: h.title, location: h.location, grounded: grounded(h) })),
       indicator_count: (r.indicators || []).length,

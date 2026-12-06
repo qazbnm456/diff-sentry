@@ -132,7 +132,7 @@ class ChangeVerdict(BaseModel):
 
     @classmethod
     def from_payload(cls, out: dict) -> ChangeVerdict:
-        """Coerce a stored result-event `output` into a ChangeVerdict, healing legacy/loose shapes. Extra keys a stray planner emitted (e.g. an `indicators` list it tried to author) are ignored by pydantic; `assemble_verdict` re-sources the real hits from the trace."""
+        """Coerce a stored result-event `output` into a ChangeVerdict, healing loose shapes. Extra keys a stray planner emitted (e.g. an `indicators` list it tried to author) are ignored by pydantic; `assemble_verdict` re-sources the real hits from the trace."""
         return cls(**out)
 
 
@@ -287,7 +287,7 @@ class ProcessInfo(BaseModel):
     deep_classify_calls: int = 0
     deep_classify_circuit_breaks: int = 0
     analyst_calls: int = 0                  # escalations that got a response
-    analyst_failures: int | None = None     # provider-refused; None when the trace cannot say
+    analyst_failures: int = 0               # provider-refused escalations
     fetches: int = 0
     elapsed_s: float | None = None
     hit_iteration_cap: bool = False
@@ -337,13 +337,12 @@ class DetectionResponse(BaseModel):
     recommended_action: str | None = None
     indicators: list[IndicatorHit] = Field(default_factory=list)
     max_indicator_severity: str = "info"
-    # None in a stored response that predates the field, where every hit counted: read it as the max there.
-    floor_indicator_severity: str | None = None
+    # The highest GROUNDED severity, what `signal` read (`floor_indicator_severity()`); equal to the max when no hit is ungrounded.
+    floor_indicator_severity: str = "info"
     source: dict | None = Field(default=None, description="Echoed change metadata (repo/kind/number).")
     artifact: dict | None = Field(
         default=None, description="A release's or image's identity (`releases.artifact_echo`): ecosystem, registry, "
-        "name, version or tag, digest, what it was compared with. None for a PR, an issue, or a stored response "
-        "that predates it.")
+        "name, version or tag, digest, what it was compared with. None for a PR or an issue.")
     refusal: RefusalInfo | None = None
     process: ProcessInfo = Field(default_factory=ProcessInfo)
     rubric: RubricReport | None = Field(

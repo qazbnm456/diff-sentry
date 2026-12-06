@@ -71,18 +71,10 @@ def test_run_metrics_carries_effort_fields(make_trace):
     assert metrics["skill_reads"] >= 1
 
 
-def _escalations(kit: str | None) -> list[dict]:
-    start = {"type": "run_start", "payload": {"meta": {}, **({"rlm_harness": kit} if kit else {})}}
-    return [start,
-            {"type": "sub_call", "payload": {"input": "q1", "processed": "a1", "cause": "ok"}},
-            {"type": "sub_call", "payload": {"input": "q2", "error": "APIConnectionError", "cause": "endpoint"}}]
-
-
-def test_analyst_counts_keep_one_meaning_across_kit_versions():
-    """`analyst_calls` counts escalations that got a response on every kit version; failures are counted only where the writing kit records them (1.13.0+), and are None (unknown) before that."""
-    assert analyst_counts(_escalations("1.14.0")) == (1, 1)
-    old = _escalations("1.11.2")[:2]
-    assert analyst_counts(old) == (1, None)
-    # Compared numerically: as a string "1.9.0" > "1.13.0", which would report a structural 0.
-    assert analyst_counts(_escalations("1.9.0")[:2]) == (1, None)
-    assert analyst_counts(_escalations(None)[:2]) == (1, None)
+def test_analyst_counts_split_answered_from_refused_escalations():
+    """`analyst_calls` counts escalations that got a response; a provider-refused one (`cause="endpoint"`) is a failure, and none is a 0."""
+    events = [{"type": "run_start", "payload": {"meta": {}}},
+              {"type": "sub_call", "payload": {"input": "q1", "processed": "a1", "cause": "ok"}},
+              {"type": "sub_call", "payload": {"input": "q2", "error": "APIConnectionError", "cause": "endpoint"}}]
+    assert analyst_counts(events) == (1, 1)
+    assert analyst_counts(events[:2]) == (1, 0)

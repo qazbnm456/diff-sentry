@@ -2,7 +2,7 @@
 
 An RLM run is a sequence of `main_step` REPL turns (the planner's reasoning + the Python code it ran + that code's output). The `tool_call` / `sub_call` events that follow a turn (scan / classify / fetch / skill / analyst) belong to that turn; its code invoked them. We GROUP them per turn, carry the `run_start` meta as the run's INITIAL state (the change / instructions / models / budgets), and attribute wall-clock time from the event `ts` deltas (no per-call instrumentation exists, so the gap between consecutive events is the only signal of where the time went).
 
-`cited_unknown_ids` reconstructs the fabrication tell (indicator ids the planner CITED that match no recorded hit) from the trace. `assemble.AssembledVerdict` carries it, but `DetectionResponse` does not, so the studio re-derives it here (pure over the trace contract, v1 or v2; works replay-only, no diff_sentry import). This mirrors `assemble.assemble_verdict` (the union is baseline ∪ scan hits).
+`cited_unknown_ids` reconstructs the fabrication tell (indicator ids the planner CITED that match no recorded hit) from the trace. `assemble.AssembledVerdict` carries it, but `DetectionResponse` does not, so the studio re-derives it here (pure over the trace contract, v2; works replay-only, no diff_sentry import). This mirrors `assemble.assemble_verdict` (the union is baseline ∪ scan hits).
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _gap(ts: float | None, prev: float | None) -> float | None:
 
 
 def _took(p: dict, gap: float | None) -> float | None:
-    """How long a tool / analyst call took. rlm-harness measures every call into `payload.duration_s`; prefer that. The gap since the previous live event is only a FALLBACK for a trace without the field; it charges the whole preceding planner turn to a sub-millisecond scan."""
+    """How long a tool / analyst call took. rlm-harness measures every call into `payload.duration_s`; prefer that. The gap since the previous live event is only a FALLBACK for a call the kit did not time (the field is optional); it charges the whole preceding planner turn to a sub-millisecond scan."""
     d = p.get("duration_s")
     return round(float(d), 6) if isinstance(d, (int, float)) and not isinstance(d, bool) else gap
 

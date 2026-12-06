@@ -386,7 +386,8 @@ def test_a_bad_environment_value_names_the_variable(tmp_path, monkeypatch, capsy
     assert name in capsys.readouterr().err
 
 
-def test_a_custom_runner_or_screener_written_before_the_new_keywords_still_works(tmp_path):
+def test_a_custom_runner_and_screener_receive_every_keyword(tmp_path):
+    """The extension contract: a runner is called as `cli.run` is (with `emit_failed`), a screener as `cli.screen` is (with the poller's `baseline`)."""
     from datetime import UTC
     from types import SimpleNamespace
 
@@ -394,23 +395,23 @@ def test_a_custom_runner_or_screener_written_before_the_new_keywords_still_works
 
     seen = {}
 
-    def old_runner(event, *, run_id, outdir, config, emit, poster):        # no `emit_failed`
-        seen["runner"] = run_id
+    def runner(event, *, run_id, outdir, config, emit, poster, emit_failed):
+        seen["runner"] = (run_id, emit_failed)
         return SimpleNamespace(assembled=None, status="failed")
 
-    def old_screener(event, *, run_id, outdir, config, emit, poster):     # no `baseline`
-        seen["screener"] = run_id
+    def screener(event, *, run_id, outdir, config, emit, poster, baseline):
+        seen["screener"] = (run_id, isinstance(baseline, list))
 
     world = World(Clock(datetime.now(UTC)))
     w = Watcher(WatchConfig(repos=("acme/widgets",), state_dir=str(tmp_path / "s"), out_dir=str(tmp_path / "o")),
                 DetectConfig(main_model="x", sub_model="x", classifier_model="x"), list_api=world.list_api,
-                api=world.api, runner=old_runner, screener=old_screener, clock=world.clock)
+                api=world.api, runner=runner, screener=screener, clock=world.clock)
     w.poll_once()
     world.clock.advance(minutes=1)
     world.pr("acme/widgets", 1)
     w.poll_once()
     w.drain(limit=1)
-    assert seen == {"screener": "acme__widgets-pr-1", "runner": "acme__widgets-pr-1"}
+    assert seen == {"screener": ("acme__widgets-pr-1", True), "runner": ("acme__widgets-pr-1", False)}
     w.close()
 
 

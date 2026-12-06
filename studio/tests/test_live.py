@@ -137,11 +137,3 @@ def test_failed_dict_minimal_literal_shape():
     assert d["signal"] is False and d["refusal"]["detail"] == "the detail"
 
 
-def test_run_live_disables_litellm_aiohttp_transport(tmp_path):
-    litellm = pytest.importorskip("litellm")
-    litellm.disable_aiohttp_transport = False
-    run_live({"mode": "classify", "payload": {}}, "r", lambda e: None, lambda f: None,
-             artifacts_dir=tmp_path, cli_run=lambda event, **k: types.SimpleNamespace(response_path=None),
-             ingest=_fake_ingest(),
-             build_failed_response=lambda *a, **k: types.SimpleNamespace(model_dump=lambda: {"status": "failed"}))
-    assert litellm.disable_aiohttp_transport is True
