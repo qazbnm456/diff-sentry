@@ -9,7 +9,7 @@ uv run diff-sentry release-watch --check litellm 1.106.2                # judge 
 uv run diff-sentry release-watch --packages litellm --sources litellm=BerriAI/litellm   # also compare each release with its git tag
 ```
 
-It needs no model (`--final`, below, hands the riskiest releases to the model through `watch`), and no GitHub credentials unless it compares many releases with their tags. Set `DS_SIEM_WEBHOOK_URL` to receive alerts; `DS_RELEASE_PACKAGES` and `DS_RELEASE_INTERVAL` take the place of the flags. A package whose files are larger than 256 MB raises an alert that it was not compared; raise `DS_RELEASE_MAX_ARTIFACT_MB` for it.
+It needs no model (`--final`, below, hands the riskiest releases to the model through `watch`), and no GitHub credentials unless it compares many releases with their tags. Set `DS_SIEM_WEBHOOK_URL` to receive alerts; `DS_RELEASE_PACKAGES` and `DS_RELEASE_INTERVAL` take the place of the flags. These are read from the process environment, never from `.env`: run it as `uv run --env-file .env diff-sentry release-watch …`, or export the file first with `set -a && source .env && set +a`. A package whose files are larger than 256 MB raises an alert that it was not compared; raise `DS_RELEASE_MAX_ARTIFACT_MB` for it.
 
 ## What it does
 

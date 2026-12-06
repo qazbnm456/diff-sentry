@@ -14,6 +14,8 @@ uv run diff-sentry actor mallory                              # the dossier of a
 uv run diff-sentry archive verify                             # re-hash every object in the snapshot archive
 ```
 
+Every setting, the model roles, `DS_SIEM_WEBHOOK_URL` and the `DS_WATCH_*` knobs included, comes from the process environment, and diff-sentry never loads `.env` itself: run it as `uv run --env-file .env diff-sentry watch …`, or export the file first with `set -a && source .env && set +a`.
+
 ```
 poll (ETag) → ingest → snapshot archive → actor store → screen → queue → model run → verdict
                                                           └─ early SIEM alert at the signal floor
