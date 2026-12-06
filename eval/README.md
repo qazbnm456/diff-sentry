@@ -65,7 +65,7 @@ Output goes under `--out` (default `./output/eval/`). Both subcommands write `re
 The external judge is configured by role and can be swapped; no model name is hardcoded. With no `DSEVAL_MODEL` set, or with `--stub`, the deterministic stub judge runs instead. It is fully offline, needs no creds, and returns fixed mid-scale scores. CI uses it.
 
 ```sh
-# The eval judge: an o4-mini-class model on any OpenAI-compatible endpoint (needs the `judge` extra).
+# The eval judge: an o4-mini-class model on any OpenAI-compatible endpoint.
 DSEVAL_MODEL=            # judge model id; empty = use the offline stub judge
 DSEVAL_BASE_URL=         # OpenAI-compatible base URL (empty = the openai default)
 DSEVAL_API_KEY=          # API key for that endpoint

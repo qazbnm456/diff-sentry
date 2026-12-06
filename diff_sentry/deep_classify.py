@@ -88,15 +88,13 @@ _REPEATING_STATUSES = frozenset({400, 401, 403, 404, 422})
 
 def is_fast_fail_http(exc: BaseException) -> bool:
     """`make_model_tool`'s `is_fast_fail` for a chat on the openai client: an error status that repeats on the same request is not re-sent, and it counts toward the circuit breaker, so a misconfigured endpoint stops being called. Anything else (a timeout, a transport error, an exception of another client) keeps the transient retry."""
-    try:
-        from openai import APIStatusError
-    except ImportError:
-        return False
+    from openai import APIStatusError
+
     return isinstance(exc, APIStatusError) and exc.status_code in _REPEATING_STATUSES
 
 
 def _selfclassify_chat(config: DetectConfig) -> Callable[[str], str]:
-    """The `classify_backend="self"` chat: a general model returns a structured verdict on its OpenAI-compatible API. Lazy openai import so tests need not install it."""
+    """The `classify_backend="self"` chat: a general model returns a structured verdict on its OpenAI-compatible API. openai is imported on the first call, not at module top."""
 
     def chat(findings: str) -> str:
         from openai import OpenAI

@@ -174,6 +174,10 @@ def parse_paused(values: list[str]) -> tuple[str, ...]:
     return tuple(out)
 
 
+class PreflightFailed(Exception):
+    """`Watcher.serve`'s preflight raised: the watcher stopped before it recovered, polled or ran anything. The cause is chained."""
+
+
 @dataclass(frozen=True)
 class WatchConfig:
     repos: tuple[str, ...] = ()
@@ -1492,14 +1496,38 @@ class Watcher:
         self._stop.set()
         self._wake.set()
 
-    def serve(self) -> None:
-        """Poll and run until `stop()`. The poller and the model worker are separate threads, so a slow local model never delays the screen or the early alert (a slow SIEM endpoint still delays polling: the POST is synchronous, bounded by its 15 s timeout)."""
-        self.recover()
-        worker = threading.Thread(target=self._work_loop if self.config.workers == 1 else self._pool_loop,
-                                  name="diff-sentry-worker", daemon=True)
-        if not self.config.screen_only:
-            worker.start()
+    def serve(self, preflight: Callable[[], None] | None = None) -> None:
+        """Poll and run until `stop()`. The poller and the model worker are separate threads, so a slow local model never delays the screen or the early alert (a slow SIEM endpoint still delays polling: the POST is synchronous, bounded by its 15 s timeout).
+
+        `preflight` (the CLI passes `detect.check_roles`) is the worker thread's first action, before `recover()` and the first poll, so a role setting no request could carry stops the watcher before it changes anything. It runs on the worker thread because that thread runs every model run when `workers == 1`, and dspy's configuration belongs to the first thread that sets it. A preflight that raises makes `serve` raise `PreflightFailed` from it."""
+        loop = self._work_loop if self.config.workers == 1 else self._pool_loop
+        failed: list[Exception] = []
+        ready, go = threading.Event(), threading.Event()
+
+        def work() -> None:
+            try:
+                if preflight is not None:
+                    preflight()
+            except Exception as exc:  # noqa: BLE001 (handed to serve, which raises it on the calling thread)
+                failed.append(exc)
+                return
+            finally:
+                ready.set()
+            go.wait()
+            if not self._stop.is_set():
+                loop()
+
+        worker = threading.Thread(target=work, name="diff-sentry-worker", daemon=True)
         try:
+            if not self.config.screen_only:
+                worker.start()
+                while not ready.wait(0.2):
+                    if self._stop.is_set():
+                        return
+                if failed:
+                    raise PreflightFailed(str(failed[0])) from failed[0]
+            self.recover()
+            go.set()
             while not self._stop.is_set() and self.config.queue_only:   # nothing to poll: hand-overs and the queue only
                 self.import_hand_overs()
                 self._stop.wait(min(max(1.0, self._interval), 86_400.0))
@@ -1521,6 +1549,7 @@ class Watcher:
                 self._stop.wait(min(max(1.0, wait), 86_400.0))      # never longer than a day: Event.wait overflows
         finally:
             self.stop()
+            go.set()
             if worker.is_alive():
                 worker.join()
             self._flush_successful_outcomes()

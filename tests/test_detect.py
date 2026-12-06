@@ -10,9 +10,12 @@ from diff_sentry.config import DetectConfig
 from diff_sentry.detect import INSTRUCTIONS, ClassifyChange
 from diff_sentry.schema import ChangeVerdict
 
+# dspy 3.5's native engine routes a bare id it cannot map to a provider only through a base_url, as the real proxy path does.
+_PROXY = {"base_url": "http://127.0.0.1:9/v1", "api_key": "k"}
+
 
 def _cfg():
-    return DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x")
+    return DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY)
 
 
 def test_declaration_fields():
@@ -61,7 +64,7 @@ def test_prompt_tool_names_match_registered_tools(configure_dummy):
 
 
 def test_fetch_tool_wired_when_enabled(configure_dummy):
-    cfg = DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x",
+    cfg = DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY,
                        enable_fetch=True)
     task = ClassifyChange(config=cfg)
     names = {getattr(t, "__name__", getattr(t, "name", "")) for t in task.tools}
@@ -93,18 +96,19 @@ def test_setup_passes_max_output_chars_through():
 
     from diff_sentry.detect import setup
 
-    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x",
+    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY,
                        max_output_chars=25_000))
     assert get_config().max_output_chars == 25_000
 
 
 def test_setup_passes_role_lm_kwargs_through():
+    pytest.importorskip("litellm")         # a raw `extra_body` goes only through dspy's litellm engine (the `litellm` extra)
     from rlm_harness import get_config
 
     from diff_sentry.detect import setup
 
-    budget = {"extra_body": {"thinking_token_budget": 8192}}
-    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x",
+    budget = {"engine": "litellm", "extra_body": {"thinking_token_budget": 8192}}
+    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY,
                        planner_lm_kwargs=budget))
     assert get_config().main_lm_kwargs == budget
     assert get_config().sub_lm_kwargs is None
@@ -116,13 +120,13 @@ def test_setup_turns_sandbox_sub_agents_off():
     from diff_sentry.detect import setup
 
     # A sub-agent built in the sandbox runs on the host and leaves no inner turns in the trace.
-    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x"))
+    setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY))
     assert get_config().sandbox_sub_agents is False
 
 
 def test_program_offers_no_sub_agents():
-    """The behaviour behind the flag: on the interpreter the program runs on, dspy's sub-agent facade fails to install, so its host tools are dropped and the prompt gets no sub-agent paragraph. Reaches into dspy's RLM internals on purpose: if they move, this must be re-checked, not deleted."""
-    from dspy.predict.rlm import _LLMCallBudget
+    """The behaviour behind the flag: on the interpreter the program runs on, dspy's sub-agent facade fails to install, so its host LM and interpreter bridges are dropped and the prompt gets no sub-agent paragraph (`tests/test_rlm_harness_2x.py` holds the ON control). Reaches into dspy's RLM internals on purpose: if they move, this must be re-checked, not deleted."""
+    from dspy.predict.rlm import INTERPRETER_TOOL, LM_TOOL, _LLMCallBudget
 
     from diff_sentry.detect import setup
 
@@ -132,9 +136,9 @@ def test_program_offers_no_sub_agents():
     rlm = task._build_rlm()
     try:
         repl = rlm._interpreter_factory()
-        rules = rlm._setup_facade(repl, _LLMCallBudget(8), rlm._interpreter_factory)
-        assert rules == ""
-        assert not any(name.startswith("__dspy") for name in repl.tools)
+        with rlm._setup_facade(repl, _LLMCallBudget(8), rlm._interpreter_factory, False) as rules:
+            assert rules == ""
+        assert LM_TOOL not in repl.tools and INTERPRETER_TOOL not in repl.tools   # the host LM and interpreter bridges
     finally:
         task._teardown_interpreter()
 
@@ -144,7 +148,7 @@ def test_setup_refuses_a_kit_owned_key():
 
     # The kit records nothing for these, so an override would leave a trace that misreports the run.
     with pytest.raises(ValueError, match="model"):
-        setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x",
+        setup(DetectConfig(main_model="x", sub_model="x", interpreter="mock", classifier_model="x", **_PROXY,
                            planner_lm_kwargs={"model": "elsewhere"}))
 
 
