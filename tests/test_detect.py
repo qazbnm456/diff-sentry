@@ -155,7 +155,7 @@ def test_setup_refuses_a_kit_owned_key():
 def test_from_env_reads_roles_and_knobs(monkeypatch):
     from tests.test_config import _DS_ENV
 
-    # Scrub the FULL DS_* set first (the test_config convention): importing dspy pulls litellm, whose import-time load_dotenv() injects the developer's repo `.env` into this very process.
+    # Scrub the FULL DS_* set first (the test_config convention), so a developer's exported DS_* cannot leak in.
     for name in _DS_ENV:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("DS_ROOT_LM", "planner-x")

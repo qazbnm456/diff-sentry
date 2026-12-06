@@ -1505,14 +1505,14 @@ class Watcher:
 
         `preflight` (the CLI passes `detect.check_roles`) is the worker thread's first action, before `recover()` and the first poll, so a role setting no request could carry stops the watcher before it changes anything. It runs on the worker thread because that thread runs every model run when `workers == 1`, and dspy's configuration belongs to the first thread that sets it. A preflight that raises makes `serve` raise `PreflightFailed` from it."""
         loop = self._work_loop if self.config.workers == 1 else self._pool_loop
-        failed: list[Exception] = []
+        failed: list[BaseException] = []
         ready, go = threading.Event(), threading.Event()
 
         def work() -> None:
             try:
                 if preflight is not None:
                     preflight()
-            except Exception as exc:  # noqa: BLE001 (handed to serve, which raises it on the calling thread)
+            except BaseException as exc:  # noqa: BLE001 (handed to serve, which raises it on the calling thread: a dead worker must not leave serve polling)
                 failed.append(exc)
                 return
             finally:

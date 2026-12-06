@@ -19,7 +19,7 @@ Upgrade from 0.18.1: diff-sentry runs on rlm-harness 2.0.0 and dspy 3.5, with no
 ### Added
 - **`DS_ENDPOINT_DIALECT`**: the wire your `DS_BASE_URL` endpoint speaks (`openai`, `vllm`, `ollama`, `openrouter`, `groq` or `together_ai`). It decides the token cap's field. An unknown value stops the process at startup.
 - **The `litellm` extra** installs dspy's litellm engine. The studio forwards it.
-- **`pr`, `issue`, `classify` and `watch` check the model roles at startup**, before they ingest or poll anything, so a setting no request could carry fails once instead of failing every change. `watch` exits with code 2.
+- **`pr`, `issue`, `classify` and `watch` check the model roles at startup**, before they ingest or poll anything, so a setting no request could carry fails once instead of failing every change. The command exits with code 2.
 
 ### Changed
 - **Sandbox sub-agents stay off under dspy 3.5.** The planner is never offered them, and each run logs one "RLM sub-agents are unavailable" warning. CI checks this on the real Pyodide sandbox.

@@ -112,8 +112,20 @@ def test_the_sub_agent_facade_installs_only_when_the_pin_is_lifted():
 def test_check_roles_refuses_an_option_the_native_engine_would_not_send():
     from diff_sentry.detect import check_roles
 
-    with pytest.raises(ValueError, match='"engine": "litellm"'):
+    # The kit names its own settings; the refusal a diff-sentry user reads names theirs.
+    with pytest.raises(ValueError) as exc:
         check_roles(_cfg(planner_lm_kwargs={"extra_body": {"thinking_token_budget": 8192}}))
+    message = str(exc.value)
+    assert message.startswith("The planner LM ")
+    assert 'install diff-sentry[litellm] and add "engine": "litellm" to DS_ROOT_LM_KWARGS' in message
+    assert "rlm-harness" not in message and "main_lm_kwargs" not in message
+
+
+def test_check_roles_names_the_analyst_setting():
+    from diff_sentry.detect import check_roles
+
+    with pytest.raises(ValueError, match=r'^The analyst LM .* to DS_SUB_LM_KWARGS\.$'):
+        check_roles(_cfg(analyst_lm_kwargs={"top_k": 20}))
 
 
 def test_check_roles_refuses_the_litellm_engine_without_litellm(monkeypatch):
@@ -122,21 +134,61 @@ def test_check_roles_refuses_the_litellm_engine_without_litellm(monkeypatch):
     from diff_sentry.detect import check_roles
 
     monkeypatch.setattr(_dspy_compat, "litellm_installed", lambda: False)
-    with pytest.raises(ImportError, match=r"rlm-harness\[litellm\]"):
+    with pytest.raises(ImportError, match=r"pip install 'diff-sentry\[litellm\]'"):
         check_roles(_cfg(planner_lm_kwargs={"engine": "litellm",
                                             "extra_body": {"thinking_token_budget": 8192}}))
 
 
-def test_classify_stops_before_reading_the_change(monkeypatch, tmp_path):
-    # The payload does not exist: a ValueError (not FileNotFoundError) proves the role check ran first.
-    from diff_sentry import cli
+def _refused_roles_env(monkeypatch):
+    from tests.test_config import _DS_ENV
 
+    for name in _DS_ENV:
+        monkeypatch.delenv(name, raising=False)
     for name, value in {"DS_ROOT_LM": "p", "DS_SUB_LM": "a", "DS_CLASSIFIER_LM": "c",
                         "DS_BASE_URL": _PROXY["base_url"], "DS_API_KEY": "k",
                         "DS_ROOT_LM_KWARGS": '{"extra_body":{"thinking_token_budget":8192}}'}.items():
         monkeypatch.setenv(name, value)
-    with pytest.raises(ValueError, match='"engine": "litellm"'):
-        cli.main(["classify", str(tmp_path / "missing.json"), "--out", str(tmp_path)])
+
+
+def _never(*a, **kw):
+    raise AssertionError("ingested after a refused role setting")
+
+
+@pytest.mark.parametrize("argv", [["pr", "acme/widgets", "7"], ["issue", "acme/widgets", "7"],
+                                  ["classify", "missing.json"]])
+def test_a_refused_role_setting_exits_2_before_ingest(monkeypatch, tmp_path, capsys, argv):
+    # `pr`/`issue` would call gh, and the classify payload does not exist: exit 2 proves the role check ran first.
+    from diff_sentry import cli, ingest
+
+    _refused_roles_env(monkeypatch)
+    monkeypatch.setattr(ingest, "pr_event", _never)
+    monkeypatch.setattr(ingest, "issue_event", _never)
+    monkeypatch.setattr(ingest, "event_from_payload", _never)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main([*argv, "--out", str(tmp_path / "o")]) == 2
+    assert capsys.readouterr().err.startswith(f"{argv[0]}: The planner LM ")
+
+
+@pytest.mark.parametrize("once", [True, False])
+def test_watch_exits_2_on_a_refused_role_setting(monkeypatch, tmp_path, capsys, once):
+    # `--once` checks on the main thread before it opens the state; serve mode fails the worker's preflight.
+    import signal
+
+    from diff_sentry import cli, watch
+
+    _refused_roles_env(monkeypatch)
+    monkeypatch.setattr(watch.Watcher, "recover", _never)
+    monkeypatch.setattr(watch.Watcher, "import_hand_overs", _never)
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        code = cli.main(["watch", "--queue-only", "--no-emit", "--state", str(tmp_path / "s"),
+                         "--out", str(tmp_path / "o"), *(["--once"] if once else [])])
+    finally:
+        for sig, handler in handlers.items():
+            signal.signal(sig, handler)
+    assert code == 2
+    assert capsys.readouterr().err.startswith("watch: The planner LM ")
+    assert (tmp_path / "s").exists() is not once
 
 
 # ---- the watcher's preflight runs on the worker thread ----

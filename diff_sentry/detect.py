@@ -178,9 +178,23 @@ def setup(config: DetectConfig) -> DetectConfig:
 def check_roles(config: DetectConfig) -> None:
     """Build the planner and analyst once, at startup, so a role setting no request could carry stops the process before any change is ingested.
 
-    rlm-harness's `configure()` builds both LMs without a connection and refuses an option dspy's native engine would refuse or leave out (an `extra_body` without `"engine": "litellm"`), and a litellm route when litellm is not installed. Call it on the thread that later runs the model: dspy's configuration belongs to the first thread that sets it, and a `setup` from another thread afterwards keeps the first thread's LMs.
+    rlm-harness's `configure()` builds both LMs without a connection and refuses an option dspy's native engine would refuse or leave out (an `extra_body` without `"engine": "litellm"`), and a litellm route when litellm is not installed. Its message names the kit's settings; the one raised here names diff-sentry's (`_ROLE_TERMS`). Call it on the thread that later runs the model: dspy's configuration belongs to the first thread that sets it, and a `setup` from another thread afterwards keeps the first thread's LMs.
     """
-    setup(config)
+    try:
+        setup(config)
+    except (ValueError, ImportError) as exc:
+        message = str(exc)
+        for kit, ours in _ROLE_TERMS:
+            message = message.replace(kit, ours)
+        if message == str(exc):
+            raise
+        raise type(exc)(message) from exc
+
+
+# The kit's names for a role's settings in its startup refusals, and the ones a diff-sentry user sets.
+_ROLE_TERMS = (("rlm-harness[litellm]", "diff-sentry[litellm]"),
+               ("main_lm_kwargs", "DS_ROOT_LM_KWARGS"), ("sub_lm_kwargs", "DS_SUB_LM_KWARGS"),
+               ("The main LM", "The planner LM"), ("The sub LM", "The analyst LM"))
 
 
 def _withheld(event: dict) -> bool:

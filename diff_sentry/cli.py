@@ -251,13 +251,25 @@ def _print_run(arts: RunArtifacts) -> None:
           f"{len(a.indicators)} indicator(s) → {arts.response_path}{emitted}")
 
 
-def _cmd_pr(args) -> int:
+def _roles_refused(cmd: str, config: DetectConfig) -> bool:
+    """Build the model roles once (`detect.check_roles`); on a refusal print it under `cmd` and return True, for exit code 2."""
     from .detect import check_roles
+
+    try:
+        check_roles(config)
+    except Exception as exc:  # noqa: BLE001 (a ValueError or ImportError from the kit, a RuntimeError from the subscription path)
+        print(f"{cmd}: {exc}", file=sys.stderr)
+        return True
+    return False
+
+
+def _cmd_pr(args) -> int:
     from .history import enabled
     from .ingest import pr_event, repo_workflows
 
     config = DetectConfig.from_env()
-    check_roles(config)                             # a role setting no request could carry stops here, before ingest
+    if _roles_refused("pr", config):       # a role setting no request could carry stops here, before ingest
+        return 2
     event = pr_event(args.repo, args.number, history=enabled(args.account_history), workflows=repo_workflows)
     arts = run(event, run_id=f"{args.repo.replace('/', '-')}-pr-{args.number}", outdir=args.out,
                config=config, emit=not args.no_emit)
@@ -266,12 +278,12 @@ def _cmd_pr(args) -> int:
 
 
 def _cmd_issue(args) -> int:
-    from .detect import check_roles
     from .history import enabled
     from .ingest import issue_event, repo_workflows
 
     config = DetectConfig.from_env()
-    check_roles(config)                             # a role setting no request could carry stops here, before ingest
+    if _roles_refused("issue", config):       # a role setting no request could carry stops here, before ingest
+        return 2
     event = issue_event(args.repo, args.number, history=enabled(args.account_history), workflows=repo_workflows)
     arts = run(event, run_id=f"{args.repo.replace('/', '-')}-issue-{args.number}", outdir=args.out,
                config=config, emit=not args.no_emit)
@@ -280,13 +292,13 @@ def _cmd_issue(args) -> int:
 
 
 def _cmd_classify(args) -> int:
-    from .detect import check_roles
     from .ingest import event_from_payload
 
     config = DetectConfig.from_env()
     if args.run_tag is not None:
         config = replace(config, run_tag=args.run_tag.strip() or None)
-    check_roles(config)
+    if _roles_refused("classify", config):          # before the payload is read
+        return 2
     with open(args.payload, "r", encoding="utf-8") as fh:
         payload = json.load(fh)
     event = event_from_payload(payload)
@@ -588,14 +600,12 @@ def _cmd_watch(args) -> int:
         return 2
     try:
         detect = DetectConfig.screen_from_env() if config.screen_only else DetectConfig.from_env()
-        if args.once and not config.screen_only:
-            from .detect import check_roles
-
-            check_roles(detect)                         # `--once` drains on this thread, so it may own dspy's configuration
     except (ValueError, ImportError) as exc:
         print(f"watch: {exc}\n(use --screen-only to run the deterministic tier without model roles)",
               file=sys.stderr)
         return 2
+    if args.once and not config.screen_only and _roles_refused("watch", detect):
+        return 2                                        # `--once` drains on this thread, so it may own dspy's configuration
     try:
         from .history import enabled
 
