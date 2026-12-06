@@ -502,7 +502,7 @@ wheels = [
 
 [[package]]
 name = "diff-sentry"
-version = "0.18.1"
+version = "1.0.0"
 source = { editable = "." }
 default-groups = ["dev", "subscription-sdk"]
 dependencies = [
