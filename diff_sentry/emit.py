@@ -45,7 +45,7 @@ def signal_payload(response: DetectionResponse, *, stage: str = "final") -> dict
         "confidence": response.confidence,
         "recommended_action": response.recommended_action,
         "max_indicator_severity": response.max_indicator_severity,
-        "floor_indicator_severity": response.floor_indicator_severity or response.max_indicator_severity,
+        "floor_indicator_severity": response.floor_indicator_severity,
         "techniques": response.techniques,
         "suspect_files": response.suspect_files,
         "summary": response.summary,

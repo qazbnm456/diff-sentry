@@ -721,6 +721,10 @@ def requeue_failed(state_dir: str) -> list[str]:
 
 
 class Watcher:
+    """Polls the watched repositories, screens each change, and runs the model on what the screen escalates.
+
+    `runner` and `screener` default to `cli.run` and `cli.screen` and are called the same way: `runner(event, *, run_id, outdir, config, emit, poster, emit_failed)` and `screener(event, *, run_id, outdir, config, emit, poster, baseline=...)`, where `baseline` (the poller's indicator hits for the change) is passed when the poller scanned it. A replacement takes every keyword."""
+
     def __init__(
         self,
         config: WatchConfig,
@@ -1126,7 +1130,7 @@ class Watcher:
         if screener is None:
             from .cli import screen as screener
         try:
-            extra = {"baseline": baseline} if baseline is not None and _accepts(screener, "baseline") else {}
+            extra = {"baseline": baseline} if baseline is not None else {}
             return screener(event, run_id=run_id, outdir=self.config.out_dir, config=self.detect_config,
                             emit=emit, poster=self._poster, **extra)
         except Exception as exc:  # noqa: BLE001 (the screen record is best-effort; the change is still queued)
@@ -1594,8 +1598,8 @@ def _run_model(event: dict, runner: Callable[..., Any] | None, run_id: str, out_
     if runner is None:
         from .cli import run as runner
     try:
-        extra = {"emit_failed": False} if _accepts(runner, "emit_failed") else {}
-        return _outcome(runner(event, run_id=run_id, outdir=out_dir, config=config, emit=emit, poster=poster, **extra))
+        return _outcome(runner(event, run_id=run_id, outdir=out_dir, config=config, emit=emit, poster=poster,
+                               emit_failed=False))
     except Exception as exc:  # noqa: BLE001 (`cli.run` never raises; a custom runner might)
         log.warning("run %s crashed: %s", run_id, exc)
         return None
@@ -1631,17 +1635,6 @@ def _terminate(pool: ProcessPoolExecutor) -> None:
         if proc.is_alive():
             proc.terminate()
     pool.shutdown(wait=True, cancel_futures=True)
-
-
-def _accepts(fn: Callable[..., Any], name: str) -> bool:
-    """Whether `fn` takes keyword `name` (or `**kwargs`). A custom runner or screener written before a keyword existed must keep working, not fail every attempt with a TypeError."""
-    import inspect
-
-    try:
-        params = inspect.signature(fn).parameters.values()
-    except (TypeError, ValueError):
-        return True
-    return any(p.name == name or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
 
 
 def _default_api() -> GhApi:

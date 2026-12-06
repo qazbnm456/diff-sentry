@@ -24,7 +24,7 @@ def test_run_start_surfaces_the_atlas_rubric_hint():
 
 
 def test_run_start_rubric_hint_empty_when_absent():
-    # a legacy trace with no rubric in meta must not crash: empty hint
+    # a run_start whose meta carries no rubric (a run that failed before it was written) must not crash: empty hint
     created = to_event({"type": "run_start", "payload": {"meta": {}}})
     assert created["data"]["rubric"] == {"categories": [], "criteria": 0}
 
@@ -71,10 +71,10 @@ def test_deep_classify_circuit_break_variant():
     assert ev["data"]["ok"] is False and ev["data"]["circuit_broken"] is True
 
 
-def test_deep_classify_endpoint_error_variant_has_no_ok_key():
-    # an older trace's endpoint-error shape records ONLY `error`; no `ok` key. `ok` must default to False, and the error must surface (regression guard on the mapper's payload tolerance).
+def test_deep_classify_endpoint_error_variant():
+    # the endpoint-error shape `deep_classify` records: `ok=False` and the error, which must surface
     ev = to_event({"type": "tool_call", "payload": {
-        "tool": "deep_classify", "args": {"findings": "…"}, "error": "ConnectTimeout"}})
+        "tool": "deep_classify", "args": {"findings": "…"}, "ok": False, "error": "ConnectTimeout"}})
     assert ev["data"]["ok"] is False and ev["data"]["error"] == "ConnectTimeout"
 
 

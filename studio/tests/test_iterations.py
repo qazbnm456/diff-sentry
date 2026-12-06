@@ -74,11 +74,11 @@ def test_per_turn_timing_off_when_main_steps_cluster():
 
 
 def test_tool_duration_prefers_the_kits_measured_time_over_the_gap():
-    # rlm-harness times every call (`duration_s`): a 0.3 ms scan must not be shown as the 2 s planner turn before it (the gap since the previous live event). A trace without the field keeps the gap.
+    # rlm-harness times every call (`duration_s`): a 0.3 ms scan must not be shown as the 2 s planner turn before it (the gap since the previous live event). A call the kit did not time keeps the gap.
     base = [{"type": "run_start", "step_id": 0, "ts": 1.0, "payload": {"meta": {}}}]
     timed = base + [{"type": "tool_call", "step_id": 1, "ts": 3.0, "payload": {
         "tool": "scan_indicators", "args": {"region": "r"}, "hits": [], "duration_s": 0.000258}}]
-    legacy = base + [{"type": "tool_call", "step_id": 1, "ts": 3.0, "payload": {
+    untimed = base + [{"type": "tool_call", "step_id": 1, "ts": 3.0, "payload": {
         "tool": "scan_indicators", "args": {"region": "r"}, "hits": []}}]
     assert build_iterations(timed)["timeline"][0]["duration_s"] == 0.000258
-    assert build_iterations(legacy)["timeline"][0]["duration_s"] == 2.0
+    assert build_iterations(untimed)["timeline"][0]["duration_s"] == 2.0
