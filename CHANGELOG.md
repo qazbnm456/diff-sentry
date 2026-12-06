@@ -2,6 +2,29 @@
 
 All notable changes to diff-sentry, a BewAIre-style detector that classifies one GitHub change (PR, issue or push) for malicious intent on [`rlm-harness`](https://github.com/qazbnm456/rlm-harness).
 
+## 1.0.0
+
+Upgrade from 0.18.1: diff-sentry runs on rlm-harness 2.0.0 and dspy 3.5, with no compatibility path for older versions. The GitHub Action's scan is unchanged. Check your model settings: a thinking budget under `extra_body` needs the `litellm` extra and `"engine": "litellm"`, and an endpoint that ignores `max_completion_tokens` needs `DS_ENDPOINT_DIALECT=vllm`. Start a fresh `--out` directory, since 1.0.0 misreads traces and responses written by 0.x.
+
+### Breaking
+- **rlm-harness 2.0.0 and dspy 3.5.** litellm is no longer installed, so every role runs on dspy's native engine unless you add the `litellm` extra. A role option the native engine does not send (`extra_body`, `thinking_token_budget`, `top_k` and others) stops the process at startup, and the message names the fix: install `diff-sentry[litellm]` and add `"engine": "litellm"` to `DS_ROOT_LM_KWARGS` or `DS_SUB_LM_KWARGS`.
+- **The planner and analyst token cap is sent as `max_completion_tokens`** on the default `openai` dialect. vLLM honours it; a server that does not needs `DS_ENDPOINT_DIALECT=vllm`, which sends `max_tokens`.
+- **Without `DS_BASE_URL`, an `openai/<id>` role goes to OpenAI's Responses API**, dspy 3.5's default for that prefix. A prefix dspy's native engine cannot route (`vllm/`, `sglang/`) or a bare id it cannot map to a provider needs the `litellm` extra.
+- **The `classify` extra is gone**: `openai` is a core dependency, because every model run can call the classifier. The eval member's `judge` extra is gone too.
+- **Traces and responses written by diff-sentry 0.x are not supported.** `render`, `export` and the studio read them without complaint but get them wrong (a response without `floor_indicator_severity` shows no hard evidence). Read them with 0.18.x.
+- **`analyst_failures` is always a number**, never null.
+- **A custom `watch` runner or screener must take every keyword** `cli.run` and `cli.screen` take (`emit_failed`, `baseline`). The `Watcher` docstring states both signatures.
+- **A trace records dspy 3.5's planner request.** Each planner call is a multi-turn chat whose reasoning field is `plan`, and `rlm_setup` records that request, so `messages_sha256` values cannot be compared with 0.x traces, and `export_sft_turns(render="adapter")` renders only traces written by rlm-harness 2.x.
+
+### Added
+- **`DS_ENDPOINT_DIALECT`**: the wire your `DS_BASE_URL` endpoint speaks (`openai`, `vllm`, `ollama`, `openrouter`, `groq` or `together_ai`). It decides the token cap's field. An unknown value stops the process at startup.
+- **The `litellm` extra** installs dspy's litellm engine. The studio forwards it.
+- **`pr`, `issue`, `classify` and `watch` check the model roles at startup**, before they ingest or poll anything, so a setting no request could carry fails once instead of failing every change. `watch` exits with code 2.
+
+### Changed
+- **Sandbox sub-agents stay off under dspy 3.5.** The planner is never offered them, and each run logs one "RLM sub-agents are unavailable" warning. CI checks this on the real Pyodide sandbox.
+- **The subscription extra needs `claude-agent-sdk` 0.1.61 or later** (the lock has 0.2.190). Older SDK builds bundle a Claude Code CLI that refuses newer Claude models.
+
 ## 0.18.1
 
 Upgrade from 0.18.0: `watch` can reuse its existing state directory.

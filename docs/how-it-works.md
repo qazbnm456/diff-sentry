@@ -33,7 +33,7 @@ GitHub PR/issue/push  →  normalize (metadata head+tail)  →  classify (diff h
 ## Running it locally
 
 ```bash
-uv sync --group dev
+uv sync --all-extras
 uv run diff-sentry scan changes.diff            # the deterministic layer alone (what the Action runs)
 uv run diff-sentry pr acme/widgets 7            # full classification (needs DS_* creds, deno, gh)
 uv run diff-sentry issue acme/widgets 12
@@ -43,7 +43,9 @@ uv run diff-sentry export "output/traces/*.jsonl" ds.json    # reward-free datas
 uv run diff-sentry watch --repos acme/widgets                # monitor a watchlist, see watch.md
 ```
 
-Models are roles, set by environment: `DS_ROOT_LM` (planner), `DS_SUB_LM` (analyst), `DS_CLASSIFIER_LM` (second-stage classifier, defaults to the analyst). Point them at any OpenAI-compatible endpoint; see [`.env.example`](../.env.example). The planner and analyst can also run on a **Claude Pro/Max subscription** by giving either role a `claude-agent-sdk/<model>` value with the `subscription` extra installed. The classifier always needs its own endpoint.
+Models are roles, set by environment: `DS_ROOT_LM` (planner), `DS_SUB_LM` (analyst), `DS_CLASSIFIER_LM` (second-stage classifier, defaults to the analyst). Point them at any OpenAI-compatible endpoint; see [`.env.example`](../.env.example). `DS_ENDPOINT_DIALECT` names the endpoint's wire (`openai` by default; `vllm` for a server that takes the token cap only as `max_tokens`). A server-specific option, such as a vLLM thinking budget, goes through dspy's litellm engine, which the `litellm` extra installs. A role setting no request could carry stops `pr`, `issue`, `classify` and `watch` at startup. The planner and analyst can also run on a **Claude Pro/Max subscription** by giving either role a `claude-agent-sdk/<model>` value with the `subscription` extra installed. The classifier always needs its own endpoint.
+
+`render`, `export` and the studio read the traces and responses diff-sentry 1.x writes (on rlm-harness 2.x). They do not refuse an older output directory, but they misread it: use diff-sentry 0.18.x for those, and start a fresh `--out` for 1.x.
 
 None of this is required to use the Action, and none of it sends your code anywhere you did not configure yourself.
 
