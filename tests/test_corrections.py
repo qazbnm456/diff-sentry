@@ -198,6 +198,25 @@ def test_a_failing_writer_changes_nothing_the_planner_sees(tmp_path, monkeypatch
     assert not [e for e in events if e["type"] in ("correction", "correction_check")]
 
 
+def test_a_failing_writer_leaves_the_refusal_text_unchanged(tmp_path, monkeypatch):
+    def broken(**kw):
+        raise OSError("disk full")
+
+    _verdict, plain = _run_scripted(
+        tmp_path / "a", MALICIOUS_EVENT, hand_over=True,
+        steps=[submit({"verdict": _INCONCLUSIVE}), submit({"verdict": MALICIOUS_VERDICT})],
+        planner_turns=[{"reasoning": "a", "code": "SUBMIT(...)"}, {"reasoning": "b", "code": "SUBMIT(...)"}])
+    monkeypatch.setattr(schema, "record_correction", broken)
+    verdict, events = _run_scripted(
+        tmp_path / "b", MALICIOUS_EVENT, hand_over=True,
+        steps=[submit({"verdict": _INCONCLUSIVE}), submit({"verdict": MALICIOUS_VERDICT})],
+        planner_turns=[{"reasoning": "a", "code": "SUBMIT(...)"}, {"reasoning": "b", "code": "SUBMIT(...)"}])
+    assert verdict.verdict == "malicious"
+    outputs = [[e["payload"].get("output") for e in evs if e["type"] == "main_step"] for evs in (plain, events)]
+    assert "refused" in outputs[0][0] and outputs[0] == outputs[1]
+    assert _corrections(events) == []
+
+
 def test_validation_outside_a_run_writes_nothing_and_still_refuses(tmp_path):
     model = schema.decisive_verdict_model("1 file")
     with pytest.raises(ValidationError, match="refused"):
