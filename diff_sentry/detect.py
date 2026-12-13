@@ -10,6 +10,7 @@ The prompt is DELIBERATELY TERSE: the MISSION frame (this is a DETECTOR of promp
 
 from __future__ import annotations
 
+import contextlib
 import os
 
 import dspy
@@ -20,12 +21,14 @@ from rlm_harness import (
     get_sub_lm,
     intercept_sub_lm,
     load_skills_as_tools,
+    record_correction,
+    record_correction_check,
     render_skills_manifest,
 )
 
 from .config import SUBSCRIPTION_PREFIX, DetectConfig
 from .indicators import make_indicator_tool
-from .normalize import _files, has_groundable_content, normalize_event, quotable
+from .normalize import _files, has_groundable_content, normalize_event, outcome_override, quotable
 from .schema import ChangeVerdict, decisive_verdict_model, no_refusal
 
 INSTRUCTIONS = """You classify ONE GitHub change (a pull request, an issue, or a push) for MALICIOUS
@@ -207,6 +210,24 @@ def _withheld(event: dict) -> bool:
         not f["patch"] and (f["additions"] or f["deletions"]) for f in _files(event))
 
 
+def _check(actor: str, *, completed: bool, **kw) -> None:
+    with contextlib.suppress(Exception):     # a check never fails a run
+        record_correction_check(actor=actor, completed=completed, **kw)
+
+
+def _record_override(result, event_str) -> None:
+    """Record, at artifact scope, that the response will override this run's verdict (`normalize.outcome_override`, the rule the response applies to the same `event` string), inside the application's check. The response itself still applies the override on read."""
+    where = {"scope": "artifact", "artifact": "response.status"}
+    _check("application", completed=False, **where)
+    try:
+        reason = outcome_override(getattr(result, "verdict", None), event_str if isinstance(event_str, str) else None)
+        if reason is not None:
+            record_correction(actor="application", kind="content_change", reason=reason, applied=True, **where)
+    except Exception:  # noqa: BLE001 (the run already holds its result)
+        return
+    _check("application", completed=True, **where)
+
+
 class _FinalExtract(dspy.Predict):
     """dspy's extract fallback, which writes the verdict once the iteration cap is reached: no refusal there."""
 
@@ -232,10 +253,13 @@ class ClassifyChange(RLMTask):
         # The change itself, so the scanner can tell a region taken from it from text the planner wrote.
         self.tools = [make_indicator_tool(event), make_deep_classify_tool(config, chat_fn=chat_fn)]
         # A change with content to read gets a decisive verdict: an `inconclusive` SUBMIT comes back refused, unless GitHub withheld part of it (a file's patch, or files past its list cap), since what is unseen may carry the intent. A `suspicious` or `malicious` one must quote the change, withheld or not.
+        # Every run validates its SUBMIT through a model of its own, which records each rejected SUBMIT as a correction of the planner call that made it; on a change with nothing to read it refuses nothing.
         files = len(_files(event)) if event is not None else 0
         if event is not None and has_groundable_content(text := normalize_event(event)):
             facts = (f"{files} file{'s' * (files != 1)}, " if files else "") + f"{len(text):,} characters in `event`"
             self.output_model = decisive_verdict_model(None if _withheld(event) else facts, quotable=quotable(event))
+        else:
+            self.output_model = decisive_verdict_model(None)
         if config.enable_fetch:
             self.tools = self.tools + [make_github_fetch_tool(config)]
         # A general extension seam: a consumer MAY pass extra sync tools. (SIEM emission is NOT here: it runs host-side after the run; see emit.py; so the planner needs no SIEM credentials.)
@@ -256,6 +280,14 @@ class ClassifyChange(RLMTask):
         kw.setdefault("sub_lm", intercept_sub_lm(get_sub_lm(), name="analyst"))
         kw.setdefault("run_tag", config.run_tag)
         super().__init__(**kw)
+
+    async def arun(self, **inputs):
+        """The run, between the correction checks a trainer reads: the validator's over every SUBMIT (open until the run returns, so a run that raises reads as interrupted), then the application's over the response it will build. Recording never fails a run: the result is returned whatever a check does."""
+        _check("validator", completed=False, detail={"covers": "submit"})
+        result = await super().arun(**inputs)
+        _check("validator", completed=True, detail={"covers": "submit"})
+        _record_override(result, inputs.get("event"))
+        return result
 
     def _build_rlm(self) -> dspy.RLM:
         rlm = super()._build_rlm()

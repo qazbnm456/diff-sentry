@@ -12,6 +12,7 @@ import json
 import sys
 
 from rlm_harness.dataset import export_actions, export_sft_turns, run_label_bundle
+from rlm_harness.provenance import run_corrections
 from rlm_harness.trace import group_by_run, load_events
 
 # The second-stage classifier is reached through exactly this tool; every OTHER tool is the PLANNER's own.
@@ -126,7 +127,9 @@ def export_dataset(runs: dict[str, list[dict]]) -> dict:
         "planner": [a for a in actions if a["kind"] == "planner"],
         "sft_turns": export_sft_turns(runs),
         # The three per-run LABEL surfaces ride via rlm-harness's shared run_label_bundle (the canonical {surface: {run_id: fn(events)}} seam): one bundle shape across consumers, and `reward` is a refused surface name (it raises), so the reward-free invariant is structural at the transport.
-        **run_label_bundle(runs, labels=run_labels, metrics=run_metrics, rubric_signal=rubric_signal),
+        # `corrections`: what rejected or changed the planner's output in each run (the kit's `run_corrections`: diff-sentry's refusals and response overrides, plus the adapter repairs the kit derives), with the checks that say a run was looked at.
+        **run_label_bundle(runs, labels=run_labels, metrics=run_metrics, rubric_signal=rubric_signal,
+                           corrections=run_corrections),
     }
 
 
