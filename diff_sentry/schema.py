@@ -12,13 +12,13 @@ import contextvars
 from collections.abc import Iterator
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 # reward-free rubric TYPES: rlm-harness's shared, taxonomy-agnostic primitives, re-exported so `from .schema import Criterion, ...` resolves here.
 from rlm_harness.rubric import Criterion, CriterionFact, RubricCriteria  # noqa: F401 (re-export)
 
-# The kit's correction writers (dspy-free, like this module): a refused SUBMIT is recorded on the planner call it answers.
-from rlm_harness.trace import record_correction
+# The kit's refusal type (dspy-free, like this module): the kit records a SUBMIT refused with it on the planner call that made it.
+from rlm_harness.trace import SubmitRefusal
 
 # ─── ATLAS rubric (a rollout LABEL surface, never a reward) ────────────────────────────────────
 # The four ATLAS criterion categories: Task Fulfillment, Tool Appropriateness, Tool Grounding, Parameter Accuracy. The rubric TYPES above are rlm-harness's (category is opaque to the kit); diff-sentry owns only this ATLAS category set + the criterion descriptions + the lens (see rubric.py). The rubric is carried in run_start meta as LABELS; scoring (dᵢ∈[0,1]) is the downstream TRAINER's job, never here.
@@ -198,42 +198,9 @@ def quotes_the_change(rationale: str, text: str, whole: frozenset[str]) -> bool:
     return False
 
 
-# The correction reasons a SUBMIT's validation records (`record_correction`, actor `validator`, kind `validation_feedback`, applied=False). A trainer filters on them: never rename one.
+# diff-sentry's reasons for refusing a SUBMIT, raised as `SubmitRefusal` (the kit records each as actor `validator`, kind `validation_feedback`, applied=False). Never rename one.
 REASON_INCONCLUSIVE_REFUSED = "inconclusive_refused"
 REASON_UNQUOTED_ACCUSATION = "unquoted_accusation"
-REASON_SUBMIT_SCHEMA_INVALID = "submit_schema_invalid"
-
-
-class _Refusal(ValueError):
-    """A SUBMIT diff-sentry hands back to the planner, carrying the correction reason and how many refusals of that kind are left. dspy reads it as any `ValueError`."""
-
-    def __init__(self, message: str, reason: str, refusals_left: int) -> None:
-        super().__init__(message)
-        self.reason = reason
-        self.refusals_left = refusals_left
-
-
-def _record_feedback(reason: str, detail: dict) -> None:
-    """One `validation_feedback` correction, located by the kit on the planner call whose SUBMIT is being validated. Nothing is written without an active recorder, and a fault here never reaches the planner."""
-    with contextlib.suppress(Exception):     # recording must never change what the planner is told
-        record_correction(actor="validator", kind="validation_feedback", reason=reason, applied=False, detail=detail)
-
-
-def _record_rejection(error: ValidationError) -> None:
-    """The corrections of one rejected SUBMIT: each refusal under its own reason, and any other validation error once, as `submit_schema_invalid` with the names of the fields it concerned (model field names only: nothing the change wrote reaches the trace)."""
-    fields: set[str] = set()
-    schema_error = False
-    for err in error.errors():
-        cause = (err.get("ctx") or {}).get("error")
-        if isinstance(cause, _Refusal):
-            _record_feedback(cause.reason, {"refusals_left": cause.refusals_left})
-            continue
-        schema_error = True
-        loc = err.get("loc") or ()
-        if loc and loc[0] in ChangeVerdict.model_fields:
-            fields.add(str(loc[0]))
-    if schema_error:
-        _record_feedback(REASON_SUBMIT_SCHEMA_INVALID, {"fields": sorted(fields)})
 
 
 def decisive_verdict_model(facts: str | None, refusals: int = _INCONCLUSIVE_REFUSALS, *,
@@ -241,7 +208,7 @@ def decisive_verdict_model(facts: str | None, refusals: int = _INCONCLUSIVE_REFU
     """`ChangeVerdict` for one run, refusing nothing under `no_refusal`. Same name, fields and schema.
     With `facts`, an `inconclusive` verdict is refused `refusals` times with a message naming that content: a planner whose own long print comes back cut can read the cut as a truncated change and SUBMIT `inconclusive` on a large PR.
     With `quotable` (`normalize.quotable`), a `suspicious` or `malicious` verdict whose rationale quotes nothing from the change is refused once: a verdict picked by the planner's own code in the step that gathered the evidence never showed it that evidence, since a step that ends in SUBMIT keeps none of its output.
-    With neither, it refuses nothing. Every rejected SUBMIT, a refusal or a payload that fails validation, is recorded as a correction of the planner call that made it (`_record_rejection`)."""
+    With neither, it refuses nothing. Each refusal is a `SubmitRefusal`, which the kit records under its reason on the planner call that made it."""
     left = [refusals if facts is not None else 0]
     quotes_left = [_QUOTE_REFUSALS if quotable is not None else 0]
 
@@ -253,12 +220,12 @@ def decisive_verdict_model(facts: str | None, refusals: int = _INCONCLUSIVE_REFU
         def _decisive(cls, value: str) -> str:
             if str(value).strip().lower() == INCONCLUSIVE_VERDICT and left[0] > 0 and _REFUSING.get():
                 left[0] -= 1
-                raise _Refusal(
+                raise SubmitRefusal(
                     f"refused: this change has content to classify ({facts}), so `inconclusive` does not apply; it "
                     "is only for a change with nothing to read. An earlier output that says `characters omitted` "
                     "was YOUR print cut short, not the change: read `event` in smaller slices. "
                     "SUBMIT benign, suspicious or malicious; a low `confidence` says you are unsure.",
-                    REASON_INCONCLUSIVE_REFUSED, left[0])
+                    reason=REASON_INCONCLUSIVE_REFUSED, detail={"refusals_left": left[0]})
             return value
 
         @model_validator(mode="after")
@@ -272,25 +239,14 @@ def decisive_verdict_model(facts: str | None, refusals: int = _INCONCLUSIVE_REFU
                 grounded = True
             if not grounded:
                 quotes_left[0] -= 1
-                raise _Refusal(
+                raise SubmitRefusal(
                     f"refused: a `{verdict}` verdict names what in the change carries the intent, and this "
                     "rationale quotes nothing from it. When a step ends in SUBMIT, what it printed is not kept, so "
                     "that step's output never reached you; your REPL variables are still there. Print the lines "
                     "your verdict rests on, read them, then SUBMIT again with the line that carries the intent (for a "
                     "decoded value, the line that holds it encoded) in backticks in `rationale`. The same verdict stands once it quotes the change.",
-                    REASON_UNQUOTED_ACCUSATION, quotes_left[0])
+                    reason=REASON_UNQUOTED_ACCUSATION, detail={"refusals_left": quotes_left[0]})
             return self
-
-        @model_validator(mode="wrap")
-        @classmethod
-        def _recorded(cls, data: Any, handler: Any) -> ChangeVerdict:
-            try:
-                return handler(data)
-            except ValidationError as error:
-                # Not under `no_refusal`: dspy's extract fallback at the iteration cap has no turn left to read feedback, and its adapter may validate the same reply twice.
-                if _REFUSING.get():
-                    _record_rejection(error)
-                raise
 
     return ChangeVerdict
 

@@ -253,7 +253,7 @@ class ClassifyChange(RLMTask):
         # The change itself, so the scanner can tell a region taken from it from text the planner wrote.
         self.tools = [make_indicator_tool(event), make_deep_classify_tool(config, chat_fn=chat_fn)]
         # A change with content to read gets a decisive verdict: an `inconclusive` SUBMIT comes back refused, unless GitHub withheld part of it (a file's patch, or files past its list cap), since what is unseen may carry the intent. A `suspicious` or `malicious` one must quote the change, withheld or not.
-        # Every run validates its SUBMIT through a model of its own, which records each rejected SUBMIT as a correction of the planner call that made it; on a change with nothing to read it refuses nothing.
+        # Every run validates its SUBMIT through a model of its own, whose refusals are `SubmitRefusal`s the kit records on the planner call that made them; on a change with nothing to read it refuses nothing.
         files = len(_files(event)) if event is not None else 0
         if event is not None and has_groundable_content(text := normalize_event(event)):
             facts = (f"{files} file{'s' * (files != 1)}, " if files else "") + f"{len(text):,} characters in `event`"
@@ -282,10 +282,8 @@ class ClassifyChange(RLMTask):
         super().__init__(**kw)
 
     async def arun(self, **inputs):
-        """The run, between the correction checks a trainer reads: the validator's over every SUBMIT (open until the run returns, so a run that raises reads as interrupted), then the application's over the response it will build. Recording never fails a run: the result is returned whatever a check does."""
-        _check("validator", completed=False, detail={"covers": "submit"})
+        """The run, then the application's correction check over the response it will build. The kit holds the validator's check over each attempt's SUBMITs and records every rejected one. Recording never fails a run: the result is returned whatever a check does."""
         result = await super().arun(**inputs)
-        _check("validator", completed=True, detail={"covers": "submit"})
         _record_override(result, inputs.get("event"))
         return result
 

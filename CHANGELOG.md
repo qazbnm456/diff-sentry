@@ -2,6 +2,22 @@
 
 All notable changes to diff-sentry, a BewAIre-style detector that classifies one GitHub change (PR, issue or push) for malicious intent on [`rlm-harness`](https://github.com/qazbnm456/rlm-harness).
 
+## Unreleased
+
+Upgrade from 1.1.0: nothing needs configuring, and the GitHub Action's scan is unchanged. rlm-harness now records the SUBMITs diff-sentry refuses, and one reason code is retired, so a fine-tuning set that mixes 1.1.0 and newer traces should filter on actor, kind, applied and scope rather than on reason codes.
+
+### Added
+- **A SUBMIT with no `verdict`, or one that is not a mapping, is now recorded**, as the kit's `submit_missing_fields` or `submit_not_dict`. 1.1.0 left these out.
+
+### Changed
+- **`rlm-harness==2.3.1`.** The kit records every SUBMIT dspy rejects on the planner call that made it, and diff-sentry no longer records any itself. The planner sees the same refusal messages.
+- **`submit_schema_invalid` is retired.** A SUBMIT that fails the verdict schema is now the kit's `submit_type_error`, whose `detail.fields` names the output field (`["verdict"]`) rather than the verdict's own fields. Traces written by 1.1.0 keep `submit_schema_invalid`.
+- **A refusal's detail moved:** `detail.refusals_left` is now `detail.refusal.refusals_left`, beside `detail.field`. The codes `inconclusive_refused` and `unquoted_accusation` are unchanged.
+- **The SUBMIT check is the kit's**, one per attempt (`scope: attempt`, `detail.checker: "submit"`), in place of diff-sentry's per-run check (`detail.covers: "submit"`).
+
+### Fixed
+- **`export`'s `inconclusive` label is true exactly when the response is `inconclusive`.** A run that finalized with an empty verdict on a change with content was labeled `inconclusive: false`.
+
 ## 1.1.0
 
 Upgrade from 1.0.0: nothing needs configuring, and the GitHub Action's scan is unchanged. Traces and exported datasets now say which of the planner's answers diff-sentry refused or changed, so a fine-tuning set can leave those answers out.
