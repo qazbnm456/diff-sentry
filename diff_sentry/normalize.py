@@ -254,6 +254,23 @@ def has_groundable_content(event_str: str) -> bool:
     return bool(body) and body != NO_CONTENT_SENTINEL
 
 
+# Why a finalized run's response is `inconclusive` though the planner submitted a decisive verdict (`outcome_override`). Each is also the reason of the `content_change` correction the run records about its response: a trainer filters on them, never rename one.
+OVERRIDE_EMPTY_VERDICT = "empty_verdict"
+OVERRIDE_UNGROUNDABLE = "ungroundable_downgrade"
+
+
+def outcome_override(verdict: str | None, event_str: str | None) -> str | None:
+    """Whether the response overrides a finalized run's verdict, and why: `empty_verdict` (no usable verdict), `ungroundable_downgrade` (a confident verdict on a change with no groundable content), or None. An `inconclusive` verdict is the planner's own outcome, never an override. `event_str` None (a trace without it) reads as groundable. THE rule: the response applies it, and the run records it, so the two cannot disagree."""
+    v = (verdict or "").strip().lower()
+    if not v:
+        return OVERRIDE_EMPTY_VERDICT
+    if v == "inconclusive":
+        return None
+    if isinstance(event_str, str) and not has_groundable_content(event_str):
+        return OVERRIDE_UNGROUNDABLE
+    return None
+
+
 def content_segments_ex(event: dict) -> list[tuple[str, str, str, str]]:
     """`(label, text, kind, commenter)` per piece of untrusted content, in digest order. `kind` is one of `title`, `file`, `body`, `branch`, `comment`, decided HERE from where the text came from, never inferred from the label (a file path is free-form and can be named `comment:alice`); `commenter` is the login for a comment and empty otherwise."""
     files = _files(event)

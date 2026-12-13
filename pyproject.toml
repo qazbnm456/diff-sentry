@@ -8,8 +8,8 @@ license = "MIT"
 authors = [{ name = "Boik Su" }]
 keywords = ["rlm", "dspy", "security", "malicious-code-detection", "supply-chain-security", "prompt-injection", "siem"]
 dependencies = [
-    # Pinned exactly (the kit's public surface follows SemVer); bump deliberately. 2.0.0 runs on dspy 3.5 only and installs no litellm (see the `litellm` extra).
-    "rlm-harness==2.0.0",
+    # Pinned exactly (the kit's public surface follows SemVer); bump deliberately. 2.x runs on dspy 3.5 only and installs no litellm (see the `litellm` extra).
+    "rlm-harness==2.2.1",
     "openai>=1.0",      # the second-stage classifier's client (`deep_classify`), registered on every model run
     "pydantic>=2.11.0",
     "httpx>=0.27",      # the GitHub-allowlisted enrichment fetcher + the host-side SIEM emitter

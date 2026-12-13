@@ -1,6 +1,8 @@
 ---
 paths:
   - "diff_sentry/detect.py"
+  - "diff_sentry/schema.py"
+  - "diff_sentry/response.py"
   - "diff_sentry/config.py"
   - "diff_sentry/cli.py"
   - "diff_sentry/deep_classify.py"
@@ -22,3 +24,20 @@ paths:
 - **An error status that repeats is not re-sent** (`deep_classify.is_fast_fail_http`, passed to `make_model_tool` as `is_fast_fail`): a 400, 401, 403, 404 or 422 from the classifier's endpoint is an endpoint error after one call, and it counts toward the circuit breaker, so a wrong model name, key or request stops being called. A timeout, a transport error, a 408, 409, 429 or 5xx keeps the transient retry and never counts. The eval judge holds its own copy without 400 and 422: its breaker spans a whole batch, and a status one oversized change earns there would leave the later runs unscored.
 - **Subscription auth is a lazy, opt-in branch.** A role whose model is `claude-agent-sdk/<id>` runs on rlm-harness's `ClaudeAgentLM`, imported only inside `detect._maybe_subscription_lm` and never from `__init__.py`, so `import diff_sentry` stays dspy-free and a proxy-only install never touches the SDK.
 - **The classifier never runs on the subscription.** It is a separate OpenAI-compatible client (`deep_classify._selfclassify_chat`), so `config.from_env` rejects a `claude-agent-sdk/` classifier model, whether set explicitly or inherited from `DS_SUB_LM`. Mixed auth across roles is by design.
+
+## Corrections a trainer reads
+
+Every run's SUBMIT goes through a model of its own (`decisive_verdict_model`, on an ungroundable change too, where it refuses nothing); its wrap validator records each rejected SUBMIT on the planner call that made it, so `export_sft_turns(render="adapter")` shows it in that record's `provenance.turn`. `ClassifyChange.arun` holds the checks and the artifact record. The reason codes are a contract with the trainer:
+
+| reason | actor / kind | applied | scope | when |
+|---|---|---|---|---|
+| `inconclusive_refused` | validator / validation_feedback | false | turn | an `inconclusive` SUBMIT on a change with content and nothing withheld; `detail.refusals_left` |
+| `unquoted_accusation` | validator / validation_feedback | false | turn | a `suspicious` or `malicious` SUBMIT that quotes nothing; `detail.refusals_left` |
+| `submit_schema_invalid` | validator / validation_feedback | false | turn | a SUBMIT payload that fails `ChangeVerdict` (a missing field, `confidence` outside 0 to 1, a wrong type); `detail.fields` holds model field names only. A SUBMIT that is a refusal and a schema error records both. |
+| `ungroundable_downgrade` | application / content_change | true | artifact `response.status` | the response turns a confident verdict on a change with no groundable content into `inconclusive` |
+| `empty_verdict` | application / content_change | true | artifact `response.status` | the run finalized with an empty verdict, which the response reports as `inconclusive` |
+
+- **Checks.** The `validator` check (`detail.covers: "submit"`) opens before the run and completes when it returns, so a run that raises reads as interrupted. The `application` check wraps the override decision. Without both, the absence of a correction says nothing.
+- **The override is artifact scope.** The planner's final SUBMIT is what it wrote, so its turn carries nothing; a trainer that also drops overridden targets filters on `provenance.artifact`. `rl_export.run_labels` keeps its own `inconclusive` label (an empty verdict reads `false` there, which predates the record), so a label never changes meaning.
+- **Not recorded:** a tool's refusal of its arguments (`fetch_url`'s allowlist and redirect checks), visible in its tool_call; dspy's own checks before validation (a non-dict SUBMIT, a missing output key) and a SUBMIT argument error raised in the sandbox, which come back as the planner's own error; pydantic's silent normalisation (an extra key dropped, a default filled, `"0.9"` read as 0.9), which leaves the SUBMIT text as written; the extract fallback at the iteration cap (`no_refusal`: no turn is left to read feedback); a tool's own failure (classifier endpoint error, cut reply, circuit break) and `deep_classify`'s verdict, which judge the change, not the planner; the evidence union, `signal`, `cited_unknown_ids` and a scan's `grounded: false`, which add system-owned fields and never change a planner field. The kit derives the adapter's repairs (`parse_wrapped`, `code_raw`) itself.
+- **Never fails a run.** A writer that raises is swallowed: the planner gets the same refusal message, and `arun` returns the run's result.
