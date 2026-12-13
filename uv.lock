@@ -543,7 +543,7 @@ requires-dist = [
     { name = "openinference-instrumentation-dspy", marker = "extra == 'observe'", specifier = ">=0.1.36" },
     { name = "packaging", specifier = ">=23" },
     { name = "pydantic", specifier = ">=2.11.0" },
-    { name = "rlm-harness", specifier = "==2.0.0" },
+    { name = "rlm-harness", specifier = "==2.2.1" },
     { name = "rlm-harness", extras = ["litellm"], marker = "extra == 'litellm'" },
 ]
 provides-extras = ["litellm", "observe", "subscription"]
@@ -2190,15 +2190,15 @@ wheels = [
 
 [[package]]
 name = "rlm-harness"
-version = "2.0.0"
+version = "2.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dspy" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bf/d3/a29627582d1a22dffa0da94496e960793530fd7ae889f62bfa5287972b51/rlm_harness-2.0.0.tar.gz", hash = "sha256:71038eb729dc04214beb683d58064d1672b3149386750d38311dfaa8261787a4", size = 1266631, upload-time = "2026-11-18T02:43:02.211Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/e3/b286068910f7a0550a736746feed17db9023d8cd65f8a7be55ab91edc1b6/rlm_harness-2.2.1.tar.gz", hash = "sha256:1093909c4cf9dec4d7ec7c492b47bc2382efab96c78b588832a98f35f42a0c64", size = 1307518, upload-time = "2026-12-13T08:05:18.985Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/a7/5d676c7f85d5d94937ad20d7a9a7498ae12c94c20b4e346005129dddd1f6/rlm_harness-2.0.0-py3-none-any.whl", hash = "sha256:379d07b65df9feb339f56d952857280aec5634dc611b0a5803033fe57333d174", size = 527548, upload-time = "2026-11-18T02:42:59.949Z" },
+    { url = "https://files.pythonhosted.org/packages/fc/1c/f666eb8e998a803fdb2546d7ee8ac304f5929c751c526a34c6444ce350e3/rlm_harness-2.2.1-py3-none-any.whl", hash = "sha256:a3b0f451ba41fde4f19a213063ba6062e1202574bcc4b595e65444dc17f89640", size = 553007, upload-time = "2026-12-13T08:05:17.184Z" },
 ]
 
 [package.optional-dependencies]
