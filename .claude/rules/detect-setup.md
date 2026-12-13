@@ -33,7 +33,7 @@ Every run's SUBMIT goes through a model of its own (`decisive_verdict_model`, on
 |---|---|---|---|---|
 | `inconclusive_refused` | validator / validation_feedback | false | turn | an `inconclusive` SUBMIT on a change with content and nothing withheld; `detail.field` is `verdict`, `detail.refusal.refusals_left` the refusals left |
 | `unquoted_accusation` | validator / validation_feedback | false | turn | a `suspicious` or `malicious` SUBMIT that quotes nothing; same detail |
-| `submit_type_error` (kit) | validator / validation_feedback | false | turn | a SUBMIT value that fails `ChangeVerdict` (a missing field inside the verdict, `confidence` outside 0 to 1, a wrong type); `detail.fields` names the output field, always `["verdict"]`. A SUBMIT that is a refusal and a schema error records both. |
+| `submit_type_error` (kit) | validator / validation_feedback | false | turn | a SUBMIT value that fails `ChangeVerdict` (a missing field inside the verdict, `confidence` outside 0 to 1, a wrong type); `detail.fields` names the output field, `["verdict"]`, and is absent when the kit cannot tell which field failed. A SUBMIT that is a refusal and a schema error records both. |
 | `submit_missing_fields` (kit) | validator / validation_feedback | false | turn | a SUBMIT without the `verdict` output; `detail.fields` lists the missing outputs |
 | `submit_not_dict` (kit) | validator / validation_feedback | false | turn | a SUBMIT whose value is not a mapping of outputs |
 | `submit_schema_invalid` (retired) | validator / validation_feedback | false | turn | written by diff-sentry 1.1.0 only, for what `submit_type_error` now records; its `detail.fields` held `ChangeVerdict` field names. 1.1.0 traces still carry it. |
