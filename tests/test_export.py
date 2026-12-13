@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from diff_sentry.rl_export import analyst_counts, export_dataset, load_runs
 
 
@@ -45,6 +47,25 @@ def test_inconclusive_label_is_a_reward_free_fact(make_trace):
     assert content_free["labels"]["e1"]["inconclusive"] is True
     normal = export_dataset(load_runs(make_trace(run_id="m1")))
     assert normal["labels"]["m1"]["inconclusive"] is False
+
+
+@pytest.mark.parametrize(("content", "verdict"), [
+    (True, "malicious"), (True, ""), (True, "inconclusive"),
+    (False, "benign"), (False, ""), (False, "inconclusive"),
+])
+def test_inconclusive_label_matches_the_response(make_trace, content, verdict):
+    """The label and the response read one rule (`normalize.outcome_override`): an empty verdict is inconclusive in both."""
+    from diff_sentry.assemble import verdict_from_events
+    from diff_sentry.ingest import event_from_payload
+    from diff_sentry.response import build_response
+
+    body = {"summary": "s", "verdict": verdict, "confidence": 0.9, "rationale": "r", "techniques": [],
+            "suspect_files": [], "indicator_ids": [], "recommended_action": "allow"}
+    kw = {} if content else {"event": event_from_payload({})}
+    runs = load_runs(make_trace(verdict=body, run_id="r1", **kw))
+    events = runs["r1"]
+    response = build_response(verdict_from_events(events), events, "r1")
+    assert export_dataset(runs)["labels"]["r1"]["inconclusive"] is (response.status == "inconclusive")
 
 
 def test_export_carries_the_reward_free_rubric_signal(make_trace):

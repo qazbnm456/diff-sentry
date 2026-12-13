@@ -49,9 +49,9 @@ def load_runs(*trace_paths: str) -> dict[str, list[dict]]:
 def run_labels(events: list[dict]) -> dict:
     """Intrinsic OUTCOME labels for one run: facts, NOT a reward. Derived from the ASSEMBLED verdict so `signal` reads the deterministic union (never the planner's self-report).
 
-    `inconclusive` is a reward-free NEGATIVE OUTCOME fact: True when the finalized run reached the sanctioned insufficient-evidence outcome: the planner submitted `inconclusive`, or the normalized change carried no groundable content (the response backstop). It is a FACT for a downstream trainer to weigh, never a score."""
+    `inconclusive` is a reward-free NEGATIVE OUTCOME fact: True when the finalized run's response is `inconclusive`: the planner submitted `inconclusive`, or the response overrode its verdict (`normalize.outcome_override`: an empty verdict, or a confident one on a change with no groundable content). It is a FACT for a downstream trainer to weigh, never a score."""
     from .assemble import verdict_from_events
-    from .normalize import has_groundable_content
+    from .normalize import outcome_override
     from .schema import INCONCLUSIVE_VERDICT
 
     assembled = verdict_from_events(events)
@@ -60,8 +60,8 @@ def run_labels(events: list[dict]) -> dict:
                 "max_indicator_severity": "info", "floor_indicator_severity": "info", "cited_unknown": 0,
                 "inconclusive": False}
     ev = _meta(events).get("event")
-    groundable = has_groundable_content(ev) if isinstance(ev, str) else True
-    inconclusive = (assembled.verdict or "").strip().lower() == INCONCLUSIVE_VERDICT or not groundable
+    inconclusive = ((assembled.verdict or "").strip().lower() == INCONCLUSIVE_VERDICT
+                    or outcome_override(assembled.verdict, ev if isinstance(ev, str) else None) is not None)
     return {
         "verdict": assembled.verdict,
         "signal": bool(assembled.signal),
