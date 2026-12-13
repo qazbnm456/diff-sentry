@@ -2,6 +2,19 @@
 
 All notable changes to diff-sentry, a BewAIre-style detector that classifies one GitHub change (PR, issue or push) for malicious intent on [`rlm-harness`](https://github.com/qazbnm456/rlm-harness).
 
+## 1.1.0
+
+Upgrade from 1.0.0: nothing needs configuring, and the GitHub Action's scan is unchanged. Traces and exported datasets now say which of the planner's answers diff-sentry refused or changed, so a fine-tuning set can leave those answers out.
+
+### Added
+- **A trace records each SUBMIT diff-sentry refused, on the planner call that made it.** The reason codes are `inconclusive_refused`, `unquoted_accusation` and `submit_schema_invalid` (a payload that fails the verdict schema). `rlm_harness.dataset.export_sft_turns(..., render="adapter")` shows them in that call's `provenance.turn`.
+- **A trace records when the response overrides the planner's verdict**, as `ungroundable_downgrade` (a confident verdict on a change with nothing to read) or `empty_verdict`. Both are recorded at artifact scope, so they show in `provenance.artifact` and never on a planner call.
+- **Each run records that these checks ran**, so a run with no correction reads as checked and clean, and a run that crashed reads as interrupted.
+- **`export` lists each run's corrections under `corrections`.**
+
+### Changed
+- **`rlm-harness==2.2.1`.** Traces written by 1.0.0 still read as before, with corrections marked unknown.
+
 ## 1.0.0
 
 Upgrade from 0.18.1: diff-sentry runs on rlm-harness 2.0.0 and dspy 3.5, with no compatibility path for older versions. The GitHub Action's scan is unchanged. Check your model settings: a thinking budget under `extra_body` needs the `litellm` extra and `"engine": "litellm"`, and an endpoint that ignores `max_completion_tokens` needs `DS_ENDPOINT_DIALECT=vllm`. Start a fresh `--out` directory, since 1.0.0 misreads traces and responses written by 0.x.
