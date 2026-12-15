@@ -2,6 +2,13 @@
 
 All notable changes to diff-sentry, a BewAIre-style detector that classifies one GitHub change (PR, issue or push) for malicious intent on [`rlm-harness`](https://github.com/qazbnm456/rlm-harness).
 
+## Unreleased
+
+Upgrade from 1.3.0: nothing needs configuring, and the GitHub Action's scan is unchanged. Planner requests are byte-identical to 1.3.0's, so traces from both versions can share a training set.
+
+### Changed
+- **`rlm-harness==2.5.0`.** The trace gains a `turn_output` event for each planner iteration that ends without a SUBMIT, written while the run is in flight. The signal, `render` and `export` do not read it, and the studio skips it. The extra lines push `step_id` higher than in a 1.3.0 trace of the same run; `turn` and `call_key` are unchanged.
+
 ## 1.3.0
 
 Upgrade from 1.2.0: nothing needs configuring, and the GitHub Action's scan is unchanged. Planner requests are shorter from the second planner call on, so keep traces from 1.2.0 and 1.3.0 in separate training sets.
