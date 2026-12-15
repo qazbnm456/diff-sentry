@@ -2,7 +2,7 @@
 
 All notable changes to diff-sentry, a BewAIre-style detector that classifies one GitHub change (PR, issue or push) for malicious intent on [`rlm-harness`](https://github.com/qazbnm456/rlm-harness).
 
-## Unreleased
+## 1.4.0
 
 Upgrade from 1.3.0: nothing needs configuring, and the GitHub Action's scan is unchanged. Planner requests are byte-identical to 1.3.0's, so traces from both versions can share a training set.
 
